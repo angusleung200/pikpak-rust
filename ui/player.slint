@@ -1,0 +1,661 @@
+import { ComboBox, Slider, Palette, Spinner, ListView, ScrollView } from "std-widgets.slint";
+import { Action, Glyph, Icons, Theme } from "controls.slint";
+
+// The inspector and each independent file window have their own transport.
+export global Transport {
+    in property <bool> fullscreen-player;
+    in property <bool> picture-mode;
+    in property <bool> audio-only;
+    in property <bool> is-playing;
+    in property <bool> source-failed;
+    in property <bool> can-previous;
+    in property <bool> can-next;
+    in property <bool> show-frame;
+    in property <bool> loading-source;
+    in property <int> buffer-percent: 100;
+    in-out property <int> hover-second: -1;
+    in property <int> preview-second: -1;
+    in property <int> preview-radius: 2;
+    in property <image> preview-frame;
+    in property <bool> preview-failed;
+    out property <bool> loading: !source-failed && !scrubbing &&
+        (loading-source || buffer-percent < 100 || player-status == "Seeking…" || player-status == "Switching quality…");
+    out property <string> loading-text: buffer-percent < 100 ? "Buffering  " + buffer-percent + "%" :
+        player-status == "Seeking…" || player-status == "Switching quality…" ? player-status :
+        picture-mode ? "Loading image…" : audio-only ? "Loading audio…" : "Loading video…";
+    in property <string> player-title;
+    in property <string> player-status;
+    in property <float> position;
+    in-out property <bool> scrubbing;
+    in-out property <float> scrub-position;
+    out property <float> display-position: scrubbing ? scrub-position : position;
+    out property <bool> seekable: duration > 0 && !source-failed && !picture-mode;
+    out property <bool> has-options: !picture-mode;
+    in property <string> caption;
+    in property <string> caption-name;
+    in property <string> quality-note;
+    in property <bool> can-prepare;
+    in property <bool> checking;
+    in property <string> resume-from;
+    in property <int> next-in;
+    in property <[string]> playlist;
+    in property <int> queue-index;
+    in-out property <int> speed-index;
+    in-out property <int> play-mode;
+    in-out property <int> fit-mode;
+    callback speed(int);
+    callback mode(int);
+    callback fit(int);
+    callback play-index(int);
+    callback cancel-next();
+    callback load-subtitle();
+    callback clear-subtitle();
+    callback prepare-quality();
+    callback cancel-quality();
+    in-out property <float> saved-volume: 0.8;
+    out property <int> feedback-id;
+    out property <string> feedback-text;
+    pure callback format-time(float) -> string;
+
+    public function feedback(label: string) {
+        feedback-text = label;
+        feedback-id += 1;
+    }
+
+    public function set-level(level: float) {
+        audio-level = clamp(level, 0, 1);
+        volume(audio-level);
+        feedback(audio-level == 0 ? "Muted" : "Volume  " + round(audio-level * 100) + "%");
+    }
+
+    public function mute() {
+        if audio-level > 0 {
+            saved-volume = audio-level;
+            set-level(0);
+        } else {
+            set-level(saved-volume);
+        }
+    }
+
+    public function skip(seconds: float) {
+        if seekable && !scrubbing {
+            jump(seconds);
+            feedback((seconds > 0 ? "+" : "−") + abs(seconds) + "s    " + format-time(position));
+        }
+    }
+
+    public function shortcut(event: KeyEvent) -> EventResult {
+        if event.modifiers.alt || event.modifiers.control || event.modifiers.meta { return reject; }
+        if event.text == "f" || event.text == "F" || event.text == Key.F11 {
+            if !event.repeat { fullscreen(); }
+            return accept;
+        }
+        if picture-mode { return reject; }
+        if event.text == " " || event.text == "k" || event.text == "K" {
+            if !event.repeat { toggle-play(); }
+            return accept;
+        }
+        if event.text == Key.LeftArrow { skip(event.modifiers.shift ? -1 : -10); return accept; }
+        if event.text == Key.RightArrow { skip(event.modifiers.shift ? 1 : 10); return accept; }
+        if event.text == Key.Home && seekable { seek(0); return accept; }
+        if event.text == Key.End && seekable { seek(max(0, duration - 1)); return accept; }
+        if event.text == "m" || event.text == "M" {
+            if !event.repeat { mute(); }
+            return accept;
+        }
+        if event.text == Key.UpArrow { set-level(audio-level + 0.05); return accept; }
+        if event.text == Key.DownArrow { set-level(audio-level - 0.05); return accept; }
+        return reject;
+    }
+    in property <float> duration;
+    in property <image> frame;
+    in property <[string]> audio;
+    in property <[string]> subtitles;
+    in property <[string]> qualities;
+    in-out property <int> quality-index;
+    in-out property <int> audio-index;
+    in-out property <int> sub-index;
+    in-out property <float> audio-level: 0.8;
+    callback toggle-play();
+    callback stop();
+    callback fullscreen();
+    callback seek(float);
+    callback jump(float);
+    callback volume(float);
+    callback change-quality(int);
+    callback change-audio(int);
+    callback change-subtitles(int);
+    callback adjacent(int);
+}
+
+component SeekBar inherits Rectangle {
+    height: 34px;
+    horizontal-stretch: 1;
+    in property <bool> active: Transport.seekable;
+    private property <float> fraction: clamp(Transport.display-position / max(0.001, Transport.duration), 0, 1);
+    private property <float> pointer: clamp((area.mouse-x - rail.x) / max(1px, rail.width), 0, 1);
+    private property <bool> inspecting: active && (area.has-hover || Transport.scrubbing);
+    private property <int> target-second: inspecting && !Transport.audio-only ?
+        floor(min(root.pointer * Transport.duration, max(0, Transport.duration - 0.05))) : -1;
+    changed target-second => { Transport.hover-second = self.target-second; }
+    accessible-role: slider;
+    accessible-label: "Position in seconds";
+    accessible-enabled: active;
+    accessible-value: "" + round(Transport.display-position);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: Transport.duration;
+    accessible-value-step: 1;
+    accessible-action-increment => { Transport.skip(1); }
+    accessible-action-decrement => { Transport.skip(-1); }
+    accessible-action-set-value(value) => {
+        if root.active && value.is-float() { Transport.seek(value.to-float()); }
+    }
+    border-width: keys.has-focus && !area.has-hover ? 2px : 0px;
+    border-color: Theme.focus; border-radius: 7px;
+
+    rail := Rectangle {
+        x: 9px; y: (parent.height - self.height) / 2;
+        width: max(1px, parent.width - 18px); height: root.inspecting ? 7px : 5px;
+        border-radius: self.height / 2; background: #424d60;
+        if root.inspecting: Rectangle {
+            x: 0; width: parent.width * root.pointer;
+            border-radius: parent.border-radius; background: #728099;
+        }
+        Rectangle {
+            x: 0; width: parent.width * root.fraction;
+            border-radius: parent.border-radius; background: Theme.accent;
+        }
+        if root.active: Rectangle {
+            x: parent.width * root.fraction - self.width / 2;
+            width: root.inspecting ? 16px : 12px; height: self.width; border-radius: self.width / 2;
+            background: root.inspecting ? Theme.ink : Theme.accent;
+        }
+    }
+    keys := FocusScope { enabled: root.active; }
+    area := TouchArea {
+        enabled: root.active; mouse-cursor: MouseCursor.pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.cancel {
+                Transport.scrubbing = false;
+            } else if event.button == PointerEventButton.left {
+                if event.kind == PointerEventKind.down {
+                    keys.focus();
+                    Transport.scrub-position = root.pointer * Transport.duration;
+                    Transport.scrubbing = true;
+                } else if event.kind == PointerEventKind.up && Transport.scrubbing {
+                    Transport.scrubbing = false;
+                    Transport.seek(root.pointer * Transport.duration);
+                }
+            }
+        }
+        moved => {
+            if Transport.scrubbing { Transport.scrub-position = root.pointer * Transport.duration; }
+        }
+    }
+    if root.inspecting: Rectangle {
+        private property <bool> video: !Transport.audio-only && (!Transport.preview-failed || self.nearby);
+        private property <bool> nearby: Transport.preview-second >= 0 &&
+            Transport.preview-second != root.target-second && abs(Transport.preview-second - root.target-second) <= Transport.preview-radius;
+        width: self.video ? min(202px, max(136px, root.width - 12px)) : 80px;
+        height: self.video ? (self.width - 8px) * 9 / 16 + 34px : 30px;
+        y: 4px - self.height;
+        x: clamp(rail.x + root.pointer * rail.width - self.width / 2, 0px, max(0px, root.width - self.width));
+        background: Theme.panel; border-color: Theme.accent; border-width: 1px; border-radius: 9px;
+        drop-shadow-blur: 12px; drop-shadow-offset-y: 3px; drop-shadow-color: #00000077;
+        if self.video: Rectangle {
+            x: 4px; y: 4px; width: parent.width - 8px; height: self.width * 9 / 16;
+            background: #080b12; border-radius: 6px; clip: true;
+            private property <bool> ready: Transport.preview-second == root.target-second;
+            private property <bool> has-frame: self.ready || parent.nearby;
+            if self.has-frame: Image {
+                source: Transport.preview-frame; width: parent.width; height: parent.height; image-fit: contain;
+            }
+            if !self.ready && !Transport.preview-failed: Rectangle {
+                x: parent.has-frame ? parent.width - 32px : (parent.width - self.width) / 2;
+                y: parent.has-frame ? 6px : (parent.height - self.height) / 2;
+                width: parent.has-frame ? 26px : 36px; height: self.width;
+                background: #080b12ce; border-radius: self.width / 2;
+                Spinner { width: parent.width - 8px; height: self.width; indeterminate: true; }
+            }
+        }
+        if self.nearby: Rectangle {
+            x: 8px; y: parent.height - 58px; width: time-stamp.preferred-width + 12px;
+            height: 22px; background: #080b12e6; border-radius: 4px;
+            time-stamp := Text {
+                text: "Frame " + Transport.format-time(Transport.preview-second);
+                color: Theme.ink; font-size: 12px; vertical-alignment: center; horizontal-alignment: center;
+            }
+        }
+        Text {
+            y: parent.height - 30px; height: 30px;
+            text: Transport.format-time(root.pointer * Transport.duration);
+            horizontal-alignment: center; vertical-alignment: center;
+            font-size: 14px; font-weight: 700; color: Theme.ink;
+        }
+    }
+}
+
+component TransportButtons inherits HorizontalLayout {
+    width: 268px; height: 48px; spacing: 5px;
+    Action {
+        width: 42px; height: 44px; icon: Icons.previous; solid: true; quiet: true;
+        hint: "Previous"; available: Transport.can-previous; cross-axis-self-alignment: center;
+        invoked => { Transport.adjacent(-1); }
+    }
+    Action {
+        width: 58px; height: 44px; label: "−10s"; quiet: true; hint: "Back 10 seconds (←) · Shift+← for 1 second";
+        available: Transport.seekable; cross-axis-self-alignment: center;
+        invoked => { Transport.skip(-10); }
+    }
+    Action {
+        width: 48px; height: 48px; border-radius: 24px;
+        icon: Transport.is-playing ? Icons.pause : Transport.player-status == "Finished" ? Icons.refresh : Icons.play;
+        solid: Transport.player-status != "Finished"; primary: true; glyph-size: 25px;
+        hint: Transport.source-failed ? "Retry" : Transport.is-playing ? "Pause (Space)" : "Play (Space)";
+        invoked => { Transport.toggle-play(); }
+    }
+    Action {
+        width: 58px; height: 44px; label: "+10s"; quiet: true; hint: "Forward 10 seconds (→) · Shift+→ for 1 second";
+        available: Transport.seekable; cross-axis-self-alignment: center;
+        invoked => { Transport.skip(10); }
+    }
+    Action {
+        width: 42px; height: 44px; icon: Icons.next; solid: true; quiet: true;
+        hint: "Next"; available: Transport.can-next; cross-axis-self-alignment: center;
+        invoked => { Transport.adjacent(1); }
+    }
+}
+
+component TimeLabel inherits Text {
+    width: Transport.duration >= 3600 ? 66px : 48px;
+    font-size: 13px; font-weight: 550; color: Theme.ink;
+    horizontal-alignment: center; vertical-alignment: center;
+}
+
+export component PlayerPane inherits FocusScope {
+    private property <bool> full: Transport.fullscreen-player;
+    private property <bool> compact: root.width < 720px;
+    private property <bool> queue-open;
+    private property <float> zoom: 1;
+    private property <int> turns;
+    private property <length> pan-x;
+    private property <length> pan-y;
+    function reset-picture() { zoom = 1; turns = 0; pan-x = 0px; pan-y = 0px; }
+    function change-zoom(delta: float) {
+        zoom = clamp(zoom + delta, 1, 5);
+        pan-x = clamp(pan-x, -stage.width * (zoom - 1) / 2, stage.width * (zoom - 1) / 2);
+        pan-y = clamp(pan-y, -stage.height * (zoom - 1) / 2, stage.height * (zoom - 1) / 2);
+    }
+    private property <bool> options-open: false;
+    private property <bool> idle: false;
+    private property <int> feedback: Transport.feedback-id;
+    private property <bool> controls-shown: !full || !idle || !Transport.is-playing ||
+        Transport.scrubbing || options-open || Transport.player-status != "";
+    private property <length> inset: full ? 24px : 0px;
+    private property <length> bar-height: Transport.picture-mode ? 46px : compact ? 132px : 90px;
+    private property <string> title: Transport.player-title;
+    changed title => { root.reset-picture(); root.options-open = false; root.wake(); flash.stop(); }
+    changed full => { root.wake(); }
+    changed feedback => {
+        root.wake();
+        if flash.running { flash.restart(); } else { flash.start(); }
+    }
+    function wake() {
+        root.idle = false;
+        if root.full {
+            if hide.running { hide.restart(); } else { hide.start(); }
+        }
+    }
+    hide := Timer {
+        running: false; interval: 2500ms;
+        triggered => {
+            root.idle = !controls.has-hover && !root.options-open && !Transport.scrubbing;
+            self.stop();
+        }
+    }
+    flash := Timer {
+        running: false; interval: 750ms;
+        triggered => { self.stop(); }
+    }
+
+    // Space and seek keys keep their meaning after clicking another button.
+    capture-key-pressed(event) => {
+        root.wake();
+        if event.text == Key.Escape && Transport.scrubbing {
+            Transport.scrubbing = false; return accept;
+        }
+        if event.text == Key.Escape && root.options-open {
+            root.options-open = false; root.focus(); return accept;
+        }
+        if !root.options-open {
+            return Transport.shortcut(event);
+        }
+        return reject;
+    }
+    if !root.full: Text {
+        x: 0; y: 0; width: root.width; height: 24px;
+        text: Transport.player-title; font-size: 15px; font-weight: 650;
+        color: Theme.ink; overflow: elide; vertical-alignment: center;
+        Tooltip { text: @markdown("\{Transport.player-title}"); }
+    }
+    stage := Rectangle {
+        x: 0; y: root.full ? 0px : 32px; width: root.width;
+        height: root.full ? root.height : max(1px, root.height - self.y - root.bar-height);
+        background: #06080d; clip: true; border-radius: root.full ? 0px : 9px;
+        if Transport.show-frame: Image {
+            private property <bool> side: Transport.picture-mode && mod(root.turns, 2) != 0;
+            width: (self.side ? parent.height : parent.width) * (Transport.picture-mode ? root.zoom : 1);
+            height: (self.side ? parent.width : parent.height) * (Transport.picture-mode ? root.zoom : 1);
+            x: (parent.width - self.width)/2 + (Transport.picture-mode ? root.pan-x : 0px);
+            y: (parent.height - self.height)/2 + (Transport.picture-mode ? root.pan-y : 0px);
+            transform-rotation: Transport.picture-mode ? root.turns * 90deg : 0deg;
+            source: Transport.frame;
+            image-fit: Transport.picture-mode || Transport.fit-mode == 0 ? ImageFit.contain : Transport.fit-mode == 1 ? ImageFit.cover : ImageFit.fill;
+        }
+        if Transport.caption != "" && Transport.show-frame && !Transport.source-failed: Rectangle {
+            width: min(parent.width - 20px, subtitle.preferred-width + 32px);
+            height: min(parent.height * 0.45, subtitle.preferred-height + 12px);
+            y: max(0px, parent.height - self.height - (root.full && root.controls-shown ? root.bar-height + 30px : 19px));
+            background: #000000ba; border-radius: 6px;
+            subtitle := Text {
+                x: 10px; width: parent.width - 20px; height: parent.height;
+                text: Transport.caption; color: white; wrap: word-wrap; overflow: elide;
+                font-size: clamp(stage.width / 42, 16px, 38px); font-weight: 600;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+        }
+        if Transport.audio-only && !Transport.show-frame && !Transport.source-failed && !Transport.loading: VerticalLayout {
+            alignment: center; spacing: 12px; padding-left: 12px; padding-right: 12px;
+            Glyph {
+                icon: Icons.music; tint: Theme.accent; width: 40px; height: 40px;
+                cross-axis-self-alignment: center;
+            }
+            Text {
+                text: Transport.player-status == "" ? "Audio" : Transport.player-status;
+                horizontal-alignment: center; color: Theme.muted; font-size: 14px;
+            }
+        }
+        if Transport.loading && (!flash.running || Transport.loading-source): Rectangle {
+            background: Transport.show-frame ? #05081177 : transparent;
+            accessible-role: text;
+            accessible-label: Transport.loading-text;
+            Rectangle {
+                width: min(parent.width - 16px, 238px); height: 76px; border-radius: 14px;
+                background: #151d2bf5; border-width: 1px; border-color: #364863;
+                HorizontalLayout {
+                    padding-left: 18px; padding-right: 16px; spacing: 13px;
+                    Spinner {
+                        width: 34px; height: 34px; cross-axis-self-alignment: center;
+                        indeterminate: Transport.buffer-percent == 100 || Transport.buffer-percent == 0;
+                        progress: Transport.buffer-percent / 100;
+                    }
+                    Text {
+                        text: Transport.loading-text; color: Theme.ink; font-size: 16px; font-weight: 650;
+                        vertical-alignment: center; horizontal-stretch: 1;
+                    }
+                }
+            }
+        }
+        TouchArea {
+            enabled: !Transport.source-failed;
+            mouse-cursor: root.controls-shown ? MouseCursor.pointer : MouseCursor.none;
+            private property <length> old-x;
+            private property <length> old-y;
+            pointer-event(event) => {
+                root.wake();
+                if event.kind == PointerEventKind.down { old-x = root.pan-x; old-y = root.pan-y; }
+            }
+            moved => {
+                if self.pressed && Transport.picture-mode && root.zoom > 1 {
+                    root.pan-x = old-x + self.mouse-x - self.pressed-x;
+                    root.pan-y = old-y + self.mouse-y - self.pressed-y;
+                    root.change-zoom(0);
+                }
+            }
+            scroll-event(event) => {
+                if Transport.picture-mode { root.change-zoom(event.delta-y > 0px ? 0.25 : -0.25); return accept; }
+                return reject;
+            }
+            clicked => {
+                root.focus();
+                if root.options-open { root.options-open = false; }
+                else if !Transport.picture-mode { Transport.toggle-play(); }
+            }
+            double-clicked => { Transport.fullscreen(); }
+        }
+        if !Transport.source-failed && flash.running && !Transport.scrubbing && !Transport.loading-source: Rectangle {
+            width: max(60px, message.preferred-width + 32px); height: 48px;
+            border-radius: 24px; background: #0b101ee8;
+            message := Text {
+                text: Transport.feedback-text; color: Theme.ink;
+                font-size: 16px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center;
+            }
+        }
+        if Transport.show-frame && Transport.resume-from == "" && !Transport.source-failed && !Transport.loading && !Transport.picture-mode &&
+            Transport.player-status != "" && !flash.running && !Transport.scrubbing: Rectangle {
+            x: 12px; y: 12px; height: 28px; width: status.preferred-width + 22px;
+            border-radius: 7px; background: #0b101ee8;
+            status := Text {
+                text: Transport.player-status; color: Theme.ink; font-size: 13px;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+        }
+        if Transport.resume-from != "" && Transport.show-frame && !Transport.loading && Transport.next-in == 0: Rectangle {
+            x: 8px; y: 8px; height: 42px; width: min(292px,parent.width - 16px);
+            border-radius: 8px; background: #0b101ee8;
+            HorizontalLayout {
+                padding: 4px; spacing: 8px;
+                Text { text: "  Resumed at " + Transport.resume-from; color: Theme.ink; font-size: 13px; vertical-alignment: center; overflow: elide; }
+                Action { label: "Start over"; width: 96px; invoked => { Transport.seek(0); } }
+            }
+        }
+        if Transport.next-in > 0: Rectangle {
+            width: min(315px, parent.width - 14px); height: 102px; border-radius: 12px;
+            background: #111828f5; border-color: Theme.edge; border-width: 1px;
+            VerticalLayout {
+                padding: 12px; spacing: 8px;
+                Text { text: "Up next in " + Transport.next-in + "s   ·   " +
+                    (Transport.playlist.length > 0 ? Transport.playlist[mod(Transport.queue-index + 1, Transport.playlist.length)] : "");
+                    color: Theme.ink; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                HorizontalLayout {
+                    spacing: 8px; height: 36px;
+                    Action { label: "Cancel"; horizontal-stretch: 1; invoked => { Transport.cancel-next(); } }
+                    Action { label: "Play now"; primary: true; horizontal-stretch: 1;
+                        invoked => { if Transport.playlist.length > 0 { Transport.play-index(mod(Transport.queue-index + 1,Transport.playlist.length)); } } }
+                }
+            }
+        }
+        if Transport.source-failed: Rectangle {
+            background: #0c101dee;
+            VerticalLayout {
+                alignment: center; spacing: 10px; padding: 12px;
+                Text { text: Transport.player-status; wrap: word-wrap; color: Theme.ink; horizontal-alignment: center; }
+                HorizontalLayout { alignment: center; height: 36px;
+                    Action { label: "Try again"; icon: Icons.refresh; invoked => { Transport.toggle-play(); } }
+                }
+            }
+        }
+    }
+    controls := TouchArea {
+        visible: root.controls-shown;
+        x: 0; width: root.width; height: root.bar-height + (root.full ? 14px : 0px);
+        y: root.height - self.height;
+        pointer-event(event) => { root.wake(); }
+        if root.full: Rectangle { background: #0a0f19ed; }
+        if !Transport.picture-mode: TransportButtons {
+            x: (parent.width - self.width) / 2; y: 37px;
+        }
+        if !Transport.picture-mode: HorizontalLayout {
+            x: root.inset; y: root.compact ? 87px : 39px;
+            height: 44px; spacing: 4px;
+            width: root.compact ? min(146px, root.width - 184px) : 162px;
+            Action {
+                width: 40px; height: 40px; icon: Transport.audio-level == 0 ? Icons.mute : Icons.volume;
+                hint: Transport.audio-level == 0 ? "Unmute (M)" : "Mute (M)";
+                quiet: true; glyph-size: 21px; cross-axis-self-alignment: center;
+                invoked => { Transport.mute(); }
+            }
+            Slider {
+                minimum: 0; maximum: 1; step: 0.01; accessible-label: "Volume";
+                min-width: 56px; horizontal-stretch: 1; value <=> Transport.audio-level;
+                changed(value) => { Transport.volume(value); }
+            }
+        }
+        if Transport.picture-mode: HorizontalLayout {
+            x: root.inset; y: 4px; height: 40px; width: min(232px, parent.width - 92px - 2 * root.inset); spacing: 4px;
+            Action { width: 36px; label: "−"; hint: "Zoom out"; available: root.zoom > 1; invoked => { root.change-zoom(-0.25); } }
+            Action { label: round(root.zoom * 100) + "%"; hint: "Reset picture"; horizontal-stretch: 1; invoked => { root.reset-picture(); } }
+            Action { width: 36px; icon: Icons.plus; hint: "Zoom in"; available: root.zoom < 5; invoked => { root.change-zoom(0.25); } }
+            Action { width: 42px; icon: Icons.refresh; hint: "Rotate clockwise"; invoked => { root.turns = mod(root.turns + 1,4); } }
+        }
+        HorizontalLayout {
+            width: !Transport.picture-mode ? 180px : 88px; spacing: 4px;
+            x: parent.width - self.width - root.inset;
+            y: Transport.picture-mode ? 4px : root.compact ? 89px : 41px;
+            height: 40px;
+            if !Transport.picture-mode: Action {
+                width: 42px; icon: Icons.list; glyph-size: 21px; on: root.options-open && root.queue-open; quiet: true;
+                hint: "Playlist"; invoked => { root.options-open = !root.options-open || !root.queue-open; root.queue-open = true; }
+            }
+            if Transport.has-options && !Transport.picture-mode: Action {
+                width: 42px; icon: Icons.sliders; glyph-size: 21px; on: root.options-open; quiet: true;
+                hint: "Playback settings"; invoked => { root.options-open = !root.options-open || root.queue-open; root.queue-open = false; }
+            }
+            Action {
+                width: 42px; icon: Icons.clear; quiet: true; glyph-size: 21px;
+                hint: "Close player"; invoked => { Transport.stop(); }
+            }
+            Action {
+                width: 42px; icon: root.full ? Icons.shrink : Icons.expand; glyph-size: 21px; quiet: true;
+                hint: root.full ? "Exit full screen (Esc)" : "Full screen (F)";
+                invoked => { Transport.fullscreen(); }
+            }
+        }
+        if !Transport.picture-mode: HorizontalLayout {
+            x: root.inset; y: 1px; width: parent.width - 2 * self.x; height: 34px;
+            TimeLabel { text: Transport.format-time(Transport.display-position); }
+            SeekBar { }
+            TimeLabel { text: Transport.duration > 0 ? Transport.format-time(Transport.duration) : "–:––"; }
+        }
+    }
+    if root.options-open && Transport.has-options: Rectangle {
+        x: root.width - self.width - root.inset; y: max(0px, controls.y - self.height - 6px);
+        width: min(344px, root.width - 2 * root.inset);
+        height: min(controls.y - 4px, root.queue-open ? 356px : 314px + (Transport.quality-note != "" ? 92px : 0px) + (Transport.audio.length > 1 ? 43px : 0px) + (Transport.subtitles.length > 1 ? 43px : 0px));
+        border-radius: 11px; border-width: 1px; border-color: Theme.edge; background: Theme.panel;
+        TouchArea { }
+        VerticalLayout {
+            padding: 12px; spacing: 8px;
+            HorizontalLayout {
+                height: 34px; spacing: 5px;
+                Action { label: "Settings"; on: !root.queue-open; horizontal-stretch: 1; invoked => { root.queue-open = false; } }
+                Action { label: "Playlist · " + Transport.playlist.length; on: root.queue-open; horizontal-stretch: 1; invoked => { root.queue-open = true; } }
+                Action { width: 32px; icon: Icons.clear; quiet: true; hint: "Close settings";
+                    invoked => { root.options-open = false; root.focus(); } }
+            }
+            if root.queue-open: ListView {
+                accessible-label: "Playlist";
+                for file[i] in Transport.playlist: Action {
+                    height: 40px; leading: true; quiet: true; label: (i + 1) + "   " + file;
+                    on: i == Transport.queue-index; hint: file;
+                    invoked => { root.options-open = false; Transport.play-index(i); }
+                }
+            }
+            if !root.queue-open: ScrollView {
+                VerticalLayout {
+                    spacing: 8px; padding-right: 8px; alignment: start;
+                    Text { text: "Playback"; color: Theme.muted; font-size: 12px; height: 18px; }
+                    HorizontalLayout {
+                        height: 35px; spacing: 7px;
+                        ComboBox { width: 82px; model: ["1×","0.5×","0.75×","1.25×","1.5×","2×"]; accessible-label: "Speed";
+                            current-index <=> Transport.speed-index; selected => { Transport.speed(self.current-index); } }
+                        ComboBox { model: ["Auto next","Stop after item","Repeat one","Loop playlist"]; accessible-label: "Play mode";
+                            current-index <=> Transport.play-mode; selected => { Transport.mode(self.current-index); } }
+                    }
+                    if !Transport.audio-only: ComboBox {
+                        height: 35px; model: ["Fit · keep aspect ratio","Fill · crop edges","Stretch to window"]; current-index <=> Transport.fit-mode;
+                        accessible-label: "Video sizing"; selected => { Transport.fit(self.current-index); }
+                    }
+                    if Transport.qualities.length > 1: ComboBox {
+                        height: 35px; model: Transport.qualities; accessible-label: "Playback quality"; current-index <=> Transport.quality-index;
+                        enabled: !Transport.checking;
+                        selected => { Transport.change-quality(self.current-index); }
+                    }
+                    if Transport.quality-note != "": Text {
+                        text: Transport.quality-note; color: Theme.accent; font-size: 13px; wrap: word-wrap;
+                    }
+                    if Transport.checking || Transport.can-prepare: HorizontalLayout {
+                        spacing: 6px; height: 34px;
+                        if Transport.can-prepare: Action { label: "Prepare copy"; primary: true; horizontal-stretch: 1; invoked => { Transport.prepare-quality(); } }
+                        Action { label: "Cancel"; horizontal-stretch: 1; invoked => { Transport.cancel-quality(); } }
+                    }
+                    if Transport.audio.length > 1: ComboBox {
+                        height: 35px; model: Transport.audio; accessible-label: "Audio"; current-index <=> Transport.audio-index;
+                        selected => { Transport.change-audio(self.current-index); }
+                    }
+                    if !Transport.audio-only: Text { text: "Subtitles"; height: 18px; color: Theme.muted; font-size: 12px; }
+                    if Transport.subtitles.length > 1: ComboBox {
+                        height: 35px; model: Transport.subtitles; accessible-label: "Subtitles"; current-index <=> Transport.sub-index;
+                        selected => { Transport.change-subtitles(self.current-index); }
+                    }
+                    if !Transport.audio-only: HorizontalLayout {
+                        spacing: 5px; height: 34px;
+                        Action { label: Transport.caption-name == "" ? "Load SRT or VTT…" : Transport.caption-name;
+                            horizontal-stretch: 1; invoked => { Transport.load-subtitle(); } }
+                        if Transport.caption-name != "": Action { width: 36px; icon: Icons.clear; hint: "Remove subtitles"; invoked => { Transport.clear-subtitle(); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component FileWindow inherits Window {
+    title: Transport.player-title + " · PikPak Rust";
+    icon: @image-url("../assets/pikpak.png");
+    preferred-width: root.details-only ? 480px : Transport.audio-only ? 520px : 960px;
+    preferred-height: root.details-only ? 340px : Transport.audio-only ? 410px : 660px;
+    min-width: 405px;
+    min-height: root.details-only ? 270px : 390px;
+    background: Theme.base;
+    default-font-size: 14px;
+    init => { Palette.color-scheme = ColorScheme.dark; }
+    forward-focus: keys;
+    in property <bool> details-only;
+    in property <string> metadata;
+    callback download();
+
+    keys := FocusScope {
+        width: root.width; height: root.height;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                if Transport.fullscreen-player { Transport.fullscreen(); }
+                else { Transport.stop(); }
+                return accept;
+            }
+            if root.details-only { return reject; }
+            return Transport.shortcut(event);
+        }
+        if !root.details-only: PlayerPane {
+            x: Transport.fullscreen-player ? 0px : 16px;
+            y: Transport.fullscreen-player ? 0px : 12px;
+            width: parent.width - 2 * self.x; height: parent.height - self.y - (Transport.fullscreen-player ? 0px : 8px);
+        }
+        if root.details-only: VerticalLayout {
+            padding: 24px; alignment: center; spacing: 14px;
+            Glyph { icon: Icons.file; width: 46px; height: 46px; tint: Theme.accent; cross-axis-self-alignment: center; }
+            Text {
+                text: Transport.player-title; horizontal-alignment: center; color: Theme.ink;
+                font-size: 19px; font-weight: 650; wrap: char-wrap; overflow: elide; max-height: 68px;
+                Tooltip { text: @markdown("\{Transport.player-title}"); }
+            }
+            Text { text: root.metadata; horizontal-alignment: center; color: Theme.muted; }
+            Text { text: "Download this file to open it in another app."; color: Theme.muted; horizontal-alignment: center; }
+            HorizontalLayout {
+                alignment: center; spacing: 12px; height: 38px;
+                Action { label: "Close"; invoked => { Transport.stop(); } }
+                Action { label: "Download"; icon: Icons.download; primary: true; invoked => { root.download(); } }
+            }
+        }
+    }
+}

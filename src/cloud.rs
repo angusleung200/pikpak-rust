@@ -1,0 +1,914 @@
+use anyhow::{Context, Result, anyhow, bail};
+use reqwest::Url;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::cmp::Ordering;
+use std::ffi::OsString;
+use std::io::Read;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+use wait_timeout::ChildExt;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Kind {
+    Folder,
+    Video,
+    Audio,
+    Image,
+    File,
+}
+
+impl Kind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Folder => "Folder",
+            Self::Video => "Video",
+            Self::Audio => "Audio",
+            Self::Image => "Image",
+            Self::File => "File",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SortBy {
+    #[default]
+    Name,
+    Modified,
+    Size,
+    Type,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SortOrder {
+    pub by: SortBy,
+    pub descending: bool,
+}
+
+impl SortOrder {
+    pub fn compare(&self, a: &Entry, b: &Entry) -> Ordering {
+        let folders = (a.kind != Kind::Folder).cmp(&(b.kind != Kind::Folder));
+        if folders != Ordering::Equal {
+            return folders;
+        }
+        let order = match self.by {
+            SortBy::Name => self.direction(natural_name_cmp(&a.name, &b.name)),
+            SortBy::Modified => self.compare_optional(a.modified, b.modified),
+            SortBy::Size => self.compare_optional(a.bytes, b.bytes),
+            SortBy::Type => self.direction(a.kind.label().cmp(b.kind.label())),
+        };
+        order
+            .then_with(|| natural_name_cmp(&a.name, &b.name))
+            .then_with(|| a.id.cmp(&b.id))
+    }
+
+    fn direction(&self, order: Ordering) -> Ordering {
+        if self.descending {
+            order.reverse()
+        } else {
+            order
+        }
+    }
+
+    fn compare_optional<T: Ord>(&self, a: Option<T>, b: Option<T>) -> Ordering {
+        match (a, b) {
+            (Some(a), Some(b)) => self.direction(a.cmp(&b)),
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            (None, None) => Ordering::Equal,
+        }
+    }
+}
+
+fn natural_name_cmp(a: &str, b: &str) -> Ordering {
+    let a = a.to_lowercase();
+    let b = b.to_lowercase();
+    let (mut a, mut b) = (a.as_str(), b.as_str());
+    loop {
+        let (Some(left), Some(right)) = (a.chars().next(), b.chars().next()) else {
+            return a.len().cmp(&b.len());
+        };
+        if left.is_ascii_digit() && right.is_ascii_digit() {
+            let left_len = a.bytes().take_while(u8::is_ascii_digit).count();
+            let right_len = b.bytes().take_while(u8::is_ascii_digit).count();
+            let left_digits = a[..left_len].trim_start_matches('0');
+            let right_digits = b[..right_len].trim_start_matches('0');
+            let order = left_digits
+                .len()
+                .cmp(&right_digits.len())
+                .then_with(|| left_digits.cmp(right_digits));
+            if order != Ordering::Equal {
+                return order;
+            }
+            a = &a[left_len..];
+            b = &b[right_len..];
+        } else {
+            let order = left.cmp(&right);
+            if order != Ordering::Equal {
+                return order;
+            }
+            a = &a[left.len_utf8()..];
+            b = &b[right.len_utf8()..];
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    pub id: String,
+    pub name: String,
+    pub kind: Kind,
+    pub revision: String,
+    pub size: String,
+    pub bytes: Option<u64>,
+    pub modified: Option<i64>,
+    pub starred: bool,
+    #[serde(default)]
+    pub seconds: u64,
+    #[serde(default)]
+    pub height: u64,
+}
+
+impl Entry {
+    pub fn root() -> Self {
+        Self {
+            id: String::new(),
+            name: "My Drive".into(),
+            kind: Kind::Folder,
+            revision: String::new(),
+            size: String::new(),
+            bytes: None,
+            modified: None,
+            starred: false,
+            seconds: 0,
+            height: 0,
+        }
+    }
+
+    pub fn modified_label(&self) -> String {
+        self.modified
+            .and_then(|seconds| gio::glib::DateTime::from_unix_local(seconds).ok())
+            .and_then(|date| date.format("%Y-%m-%d").ok())
+            .map(|date| date.to_string())
+            .unwrap_or_default()
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Page {
+    pub entries: Vec<Entry>,
+    pub next: String,
+}
+
+pub struct Sources {
+    pub stream: Option<Url>,
+    pub original: Option<Url>,
+    pub resolution: String,
+}
+
+#[derive(Clone)]
+pub struct Cloud {
+    pub(crate) binary: OsString,
+    pub(crate) profile: PathBuf,
+}
+
+impl Cloud {
+    pub fn new(profile: PathBuf) -> Self {
+        let binary = std::env::var_os("PIKPAK_MEDIA_CLI").unwrap_or_else(|| {
+            let local = home().join(".local/bin/pikpak");
+            if local.is_file() {
+                local.into_os_string()
+            } else {
+                "pikpak".into()
+            }
+        });
+        Self { binary, profile }
+    }
+
+    pub(crate) fn execute(
+        &self,
+        args: &[String],
+        timeout: Duration,
+        format: bool,
+    ) -> Result<Vec<u8>> {
+        self.execute_until(args, timeout, format, None)
+    }
+
+    fn execute_until(
+        &self,
+        args: &[String],
+        timeout: Duration,
+        format: bool,
+        cancelled: Option<&dyn Fn() -> bool>,
+    ) -> Result<Vec<u8>> {
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&self.profile)?;
+        let mut command = Command::new(&self.binary);
+        if format {
+            command.args(["-F", "json"]);
+        }
+        let mut child = command
+            .args(args)
+            .env("PIKPAK_DIR", &self.profile)
+            .env("PIKPAK_NO_LOG", "1")
+            .env("PIKPAK_NO_UPDATE_NOTIFIER", "1")
+            .env_remove("PIKPAK_TOKEN")
+            .env_remove("PIKPAK_CREDENTIALS")
+            .env_remove("PIKPAK_PAT_PATH")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|error| {
+                anyhow!(
+                    "Could not start the official PikPak CLI. Check that pikpak is installed. ({})",
+                    error.kind()
+                )
+            })?;
+
+        let stdout = collect(child.stdout.take().unwrap());
+        let stderr = collect(child.stderr.take().unwrap());
+        // Only the read-only preview requests are interruptible. Commands that
+        // modify the drive still run to completion when the user scrolls away.
+        let deadline = Instant::now() + timeout;
+        let status = loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let stop = cancelled.is_some_and(|check| check());
+            if stop || remaining.is_zero() {
+                let _ = child.kill();
+                let _ = child.wait();
+                if stop {
+                    bail!("Preview cancelled");
+                }
+                bail!("PikPak did not respond in time. Try again.");
+            }
+            let interval = if cancelled.is_some() {
+                remaining.min(Duration::from_millis(80))
+            } else {
+                remaining
+            };
+            if let Some(status) = child.wait_timeout(interval)? {
+                break status;
+            }
+        };
+        let stdout = stdout.join().unwrap_or_default();
+        let stderr = stderr.join().unwrap_or_default();
+        if !status.success() {
+            let error = [&stdout, &stderr].into_iter().find_map(|bytes| {
+                serde_json::from_slice::<Value>(bytes)
+                    .ok()
+                    .and_then(|v| v.get("error").cloned())
+            });
+            let structured_code = error
+                .as_ref()
+                .and_then(|v| v["code"].as_str())
+                .unwrap_or("");
+            let human_code = String::from_utf8_lossy(&stderr)
+                .lines()
+                .find_map(|line| line.trim().strip_prefix("Code: ").map(str::to_owned))
+                .unwrap_or_default();
+            let code = if structured_code.is_empty() {
+                human_code.as_str()
+            } else {
+                structured_code
+            };
+            if matches!(
+                code,
+                "ACCESS_DENIED" | "PERMISSION_DENIED" | "INSUFFICIENT_SCOPE"
+            ) || error.as_ref().and_then(|v| v["status"].as_u64()) == Some(403)
+            {
+                return Err(crate::operations::PermissionRequired.into());
+            }
+            match code {
+                "UNAUTHENTICATED" | "UNAUTHORIZED" | "TOKEN_EXPIRED" | "TOKEN_REFRESH_FAILED" => {
+                    bail!("Sign in to access your PikPak drive.")
+                }
+                "FILE_NOT_FOUND" | "INVALID_FILE_ID" | "INVALID_PARENT_ID" => {
+                    bail!("This item or destination is no longer available. Refresh and try again.")
+                }
+                "FILE_SPACE_NOT_ENOUGH" => {
+                    bail!("Your PikPak drive does not have enough free space.")
+                }
+                "FILE_INVALID_FILE_FILTERS" => {
+                    bail!("PikPak search is unavailable. You can still browse folders.")
+                }
+                _ => bail!(
+                    "PikPak could not complete this request. Check your connection and try again."
+                ),
+            }
+        }
+        Ok(stdout)
+    }
+
+    pub(crate) fn json<T: for<'de> Deserialize<'de>>(&self, args: Vec<String>) -> Result<T> {
+        let bytes = self.execute(&args, Duration::from_secs(25), true)?;
+        serde_json::from_slice(&bytes).context("PikPak returned an unexpected response")
+    }
+
+    pub fn account(&self) -> Result<Option<String>> {
+        let data: Value = self.json(vec!["auth".into(), "status".into()])?;
+        if data["logged_in"].as_bool() != Some(true) {
+            return Ok(None);
+        }
+        let id = data["user_id"].as_str().filter(|id| !id.is_empty());
+        Ok(id.map(str::to_owned))
+    }
+
+    pub fn login(&self) -> Result<()> {
+        let args = [
+            "auth",
+            "login",
+            "--method",
+            "browser",
+            "--label",
+            "PikPak Rust for Ubuntu",
+            "--scope",
+            "files:read",
+        ];
+        self.execute(&args.map(String::from), Duration::from_secs(360), false)?;
+        Ok(())
+    }
+
+    pub fn logout(&self) -> Result<()> {
+        self.execute(
+            &["auth".into(), "logout".into()],
+            Duration::from_secs(15),
+            false,
+        )?;
+        Ok(())
+    }
+
+    pub fn list(
+        &self,
+        folder: &str,
+        query: &str,
+        cursor: &str,
+        folders_only: bool,
+        limit: usize,
+    ) -> Result<Page> {
+        let mut args = vec![
+            if query.is_empty() { "ls" } else { "search" }.into(),
+            "--raw".into(),
+            format!("--limit={limit}"),
+        ];
+        if query.is_empty() {
+            args.push(format!("--parent={folder}"));
+        }
+        if folders_only {
+            args.push("--type=folder".into());
+        }
+        if !cursor.is_empty() {
+            args.push(format!("--token={cursor}"));
+        }
+        if !query.is_empty() {
+            args.extend(["--".into(), query.into()]);
+        }
+        let data: RawPage = self.json(args)?;
+        if !cursor.is_empty() && data.next_page_token.as_deref() == Some(cursor) {
+            bail!("PikPak repeated a listing page. Refresh and try again.");
+        }
+        Ok(normalize(data, cursor, query.is_empty()))
+    }
+
+    pub fn search_scoped(
+        &self,
+        query: &str,
+        parent: Option<&str>,
+        kind: i32,
+        cursor: &str,
+    ) -> Result<Page> {
+        let mut args = vec!["search".into(), "--raw".into(), "--limit=100".into()];
+        if let Some(folder) = parent.filter(|id| !id.is_empty()) {
+            args.push(format!("--parent={folder}"));
+        }
+        match kind {
+            4 => args.push("--type=folder".into()),
+            1..=3 | 5 => args.push("--type=file".into()),
+            _ => {}
+        }
+        if !cursor.is_empty() {
+            args.push(format!("--token={cursor}"));
+        }
+        args.extend(["--".into(), query.into()]);
+        Ok(normalize(self.json(args)?, cursor, false))
+    }
+
+    pub fn parent_entry(&self, id: &str) -> Result<Entry> {
+        let data: Value = self.json(vec!["get".into(), "--raw".into(), "--".into(), id.into()])?;
+        match data["parent_id"].as_str() {
+            Some("") => Ok(Entry::root()),
+            Some(parent) => self.entry(parent),
+            None => bail!("Folder information unavailable."),
+        }
+    }
+    pub fn entry(&self, id: &str) -> Result<Entry> {
+        let item: RawEntry =
+            self.json(vec!["get".into(), "--raw".into(), "--".into(), id.into()])?;
+        normalize(
+            RawPage {
+                files: Some(vec![item]),
+                next_page_token: None,
+            },
+            "",
+            false,
+        )
+        .entries
+        .pop()
+        .context("The file is no longer available.")
+    }
+
+    pub fn preview_page(
+        &self,
+        folder: &str,
+        cursor: &str,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Page> {
+        let mut args = vec![
+            "ls".into(),
+            "--raw".into(),
+            "--limit=100".into(),
+            format!("--parent={folder}"),
+        ];
+        if !cursor.is_empty() {
+            args.push(format!("--token={cursor}"));
+        }
+        let bytes = self.execute_until(&args, Duration::from_secs(25), true, Some(cancelled))?;
+        Ok(normalize(serde_json::from_slice(&bytes)?, cursor, false))
+    }
+
+    pub fn sources(&self, id: &str) -> Result<Sources> {
+        self.read_sources(id, None)
+    }
+
+    pub fn preview_sources(&self, id: &str, cancelled: &dyn Fn() -> bool) -> Result<Sources> {
+        self.read_sources(id, Some(cancelled))
+    }
+
+    fn read_sources(&self, id: &str, cancelled: Option<&dyn Fn() -> bool>) -> Result<Sources> {
+        let args = [
+            "get".into(),
+            "--url-type=all".into(),
+            "--".into(),
+            id.into(),
+        ];
+        let bytes = self.execute_until(&args, Duration::from_secs(25), true, cancelled)?;
+        let data: Value =
+            serde_json::from_slice(&bytes).context("PikPak returned an unexpected response")?;
+        let source = |name: &str| data[name].as_str().and_then(https_url);
+        Ok(Sources {
+            stream: source("play_url"),
+            original: source("download_url"),
+            resolution: data["play_resolution"].as_str().unwrap_or("").to_owned(),
+        })
+    }
+}
+
+fn collect(mut stream: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = (&mut stream).take(16 * 1024 * 1024).read_to_end(&mut bytes);
+        bytes
+    })
+}
+
+pub fn home() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+pub fn xdg(variable: &str, default: &str) -> PathBuf {
+    std::env::var_os(variable)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home().join(default))
+}
+
+pub fn https_url(value: &str) -> Option<Url> {
+    let url = Url::parse(value).ok()?;
+    (url.scheme() == "https"
+        && url.host().is_some()
+        && url.username().is_empty()
+        && url.password().is_none())
+    .then_some(url)
+}
+
+#[derive(Deserialize)]
+struct RawPage {
+    files: Option<Vec<RawEntry>>,
+    next_page_token: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawEntry {
+    id: String,
+    name: String,
+    kind: String,
+    #[serde(default)]
+    mime_type: Option<String>,
+    #[serde(default)]
+    hash: Option<String>,
+    #[serde(default)]
+    modified_time: Option<String>,
+    #[serde(default)]
+    size: Value,
+    #[serde(default)]
+    starred: bool,
+    #[serde(default)]
+    params: Value,
+}
+
+fn normalize(batch: RawPage, cursor: &str, sort: bool) -> Page {
+    let mut entries: Vec<_> = batch
+        .files
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|item| !item.id.is_empty() && !item.name.is_empty())
+        .map(|item| {
+            let kind = if matches!(item.kind.as_str(), "folder" | "drive#folder") {
+                Kind::Folder
+            } else {
+                file_kind(item.mime_type.as_deref().unwrap_or(""), &item.name)
+            };
+            let bytes = item
+                .size
+                .as_u64()
+                .or_else(|| item.size.as_str().and_then(|size| size.parse().ok()));
+            let size = bytes
+                .filter(|_| kind != Kind::Folder)
+                .map(format_size)
+                .unwrap_or_default();
+            let modified = item
+                .modified_time
+                .as_deref()
+                .and_then(|value| gio::glib::DateTime::from_iso8601(value, None).ok())
+                .map(|date| date.to_unix());
+            let revision = format!(
+                "{}:{}:{}",
+                item.hash.unwrap_or_default(),
+                item.modified_time.unwrap_or_default(),
+                bytes.unwrap_or_default()
+            );
+            let metric = |key: &str| {
+                item.params[key]
+                    .as_u64()
+                    .or_else(|| item.params[key].as_str()?.parse().ok())
+                    .unwrap_or(0)
+            };
+            Entry {
+                seconds: metric("duration"),
+                height: metric("height"),
+                id: item.id,
+                name: item.name,
+                kind,
+                revision,
+                size,
+                bytes,
+                modified,
+                starred: item.starred,
+            }
+        })
+        .collect();
+    if sort {
+        entries.sort_by(|a, b| SortOrder::default().compare(a, b));
+    }
+    let next = batch
+        .next_page_token
+        .filter(|value| value != cursor)
+        .unwrap_or_default();
+    Page { entries, next }
+}
+
+pub(crate) fn format_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut value = bytes as f64;
+    for unit in UNITS {
+        if value < 1024.0 || unit == "TB" {
+            return if unit == "B" {
+                format!("{bytes} B")
+            } else {
+                format!("{value:.1} {unit}")
+            };
+        }
+        value /= 1024.0;
+    }
+    unreachable!()
+}
+
+pub(crate) fn file_kind(mime: &str, name: &str) -> Kind {
+    let suffix = Path::new(name)
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if mime.starts_with("video/")
+        || matches!(
+            suffix.as_str(),
+            "mkv"
+                | "mp4"
+                | "avi"
+                | "mov"
+                | "m4v"
+                | "flv"
+                | "mpeg"
+                | "mpg"
+                | "ts"
+                | "m2ts"
+                | "wmv"
+                | "webm"
+                | "rmvb"
+                | "m3u8"
+        )
+    {
+        Kind::Video
+    } else if mime.starts_with("audio/")
+        || matches!(
+            suffix.as_str(),
+            "mp3" | "wav" | "aac" | "flac" | "m4a" | "wma" | "opus" | "ogg"
+        )
+    {
+        Kind::Audio
+    } else if mime.starts_with("image/")
+        || matches!(suffix.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif")
+    {
+        Kind::Image
+    } else {
+        Kind::File
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn obsolete_preview_can_interrupt_an_in_flight_cli_wait() {
+        let cloud = Cloud {
+            binary: "/bin/sh".into(),
+            profile: std::env::temp_dir(),
+        };
+        let checked = std::cell::Cell::new(false);
+        let error = cloud
+            .execute_until(
+                &["-c".into(), "exec sleep 5".into()],
+                Duration::from_secs(3),
+                false,
+                Some(&|| checked.replace(true)),
+            )
+            .unwrap_err();
+        assert_eq!(error.to_string(), "Preview cancelled");
+    }
+
+    fn entry(id: &str, name: &str, kind: Kind, bytes: Option<u64>, modified: Option<i64>) -> Entry {
+        Entry {
+            id: id.into(),
+            name: name.into(),
+            kind,
+            revision: String::new(),
+            size: bytes.map(format_size).unwrap_or_default(),
+            bytes,
+            modified,
+            starred: false,
+            seconds: 0,
+            height: 0,
+        }
+    }
+
+    fn sorted_ids(entries: &[Entry], order: SortOrder) -> Vec<String> {
+        let mut entries = entries.to_vec();
+        entries.sort_by(|a, b| order.compare(a, b));
+        entries.into_iter().map(|entry| entry.id).collect()
+    }
+
+    #[test]
+    fn folders_stay_first_for_every_sort_and_direction() {
+        let entries = [
+            entry("file", "A", Kind::Audio, Some(0), Some(0)),
+            entry("folder", "Z", Kind::Folder, Some(u64::MAX), Some(i64::MAX)),
+        ];
+        for by in [SortBy::Name, SortBy::Modified, SortBy::Size, SortBy::Type] {
+            for descending in [false, true] {
+                assert_eq!(
+                    sorted_ids(&entries, SortOrder { by, descending }),
+                    ["folder", "file"],
+                    "{by:?}, descending={descending}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn names_sort_naturally_with_unicode_and_multiple_numeric_runs() {
+        let entries = [
+            entry("unicode10", "Älbum 10", Kind::File, None, None),
+            entry("second10", "Episode 0002-Part 10", Kind::File, None, None),
+            entry("unicode2", "älbum 2", Kind::File, None, None),
+            entry("first10", "episode 10-Part 1", Kind::File, None, None),
+            entry("second2", "episode 2-part 2", Kind::File, None, None),
+            entry("cjk10", "文件10", Kind::File, None, None),
+            entry("cjk2", "文件2", Kind::File, None, None),
+            entry("expanded10", "i\u{0307} 10", Kind::File, None, None),
+            entry("expanded2", "İ 2", Kind::File, None, None),
+        ];
+        assert_eq!(
+            sorted_ids(&entries, SortOrder::default()),
+            [
+                "second2",
+                "second10",
+                "first10",
+                "expanded2",
+                "expanded10",
+                "unicode2",
+                "unicode10",
+                "cjk2",
+                "cjk10",
+            ]
+        );
+    }
+
+    #[test]
+    fn natural_numbers_do_not_overflow() {
+        let entries = [
+            entry(
+                "larger",
+                &format!("Episode 1{}", "0".repeat(512)),
+                Kind::Video,
+                None,
+                None,
+            ),
+            entry(
+                "smaller",
+                &format!("Episode {}", "9".repeat(512)),
+                Kind::Video,
+                None,
+                None,
+            ),
+            entry(
+                "zeros",
+                &format!("Episode {}2", "0".repeat(512)),
+                Kind::Video,
+                None,
+                None,
+            ),
+        ];
+        assert_eq!(
+            sorted_ids(&entries, SortOrder::default()),
+            ["zeros", "smaller", "larger"]
+        );
+    }
+
+    #[test]
+    fn missing_metadata_stays_last_in_both_directions() {
+        let entries = [
+            entry("unknown", "A", Kind::File, None, None),
+            entry("smaller", "Z", Kind::File, Some(2), Some(-1)),
+            entry("larger", "B", Kind::File, Some(10), Some(1)),
+        ];
+        for by in [SortBy::Size, SortBy::Modified] {
+            assert_eq!(
+                sorted_ids(
+                    &entries,
+                    SortOrder {
+                        by,
+                        descending: false
+                    }
+                ),
+                ["smaller", "larger", "unknown"]
+            );
+            assert_eq!(
+                sorted_ids(
+                    &entries,
+                    SortOrder {
+                        by,
+                        descending: true
+                    }
+                ),
+                ["larger", "smaller", "unknown"]
+            );
+        }
+    }
+
+    #[test]
+    fn metadata_ties_use_natural_name_then_id() {
+        let entries = [
+            entry("b", "Episode 02", Kind::File, Some(1), Some(1)),
+            entry("ten", "episode 10", Kind::File, Some(1), Some(1)),
+            entry("a", "EPISODE 2", Kind::File, Some(1), Some(1)),
+        ];
+        for by in [SortBy::Size, SortBy::Modified, SortBy::Type] {
+            for descending in [false, true] {
+                assert_eq!(
+                    sorted_ids(&entries, SortOrder { by, descending }),
+                    ["a", "b", "ten"]
+                );
+            }
+        }
+        assert_eq!(
+            sorted_ids(&entries, SortOrder::default()),
+            ["a", "b", "ten"]
+        );
+        assert_eq!(
+            sorted_ids(
+                &entries,
+                SortOrder {
+                    by: SortBy::Name,
+                    descending: true
+                }
+            ),
+            ["ten", "a", "b"]
+        );
+    }
+
+    #[test]
+    fn types_sort_by_the_displayed_kind_label() {
+        let entries = [
+            entry("video", "A.mp4", Kind::Video, None, None),
+            entry("image", "B.png", Kind::Image, None, None),
+            entry("folder", "Z", Kind::Folder, None, None),
+            entry("audio", "C.mp3", Kind::Audio, None, None),
+            entry("file", "D.txt", Kind::File, None, None),
+        ];
+        assert_eq!(
+            sorted_ids(
+                &entries,
+                SortOrder {
+                    by: SortBy::Type,
+                    descending: false
+                }
+            ),
+            ["folder", "audio", "file", "image", "video"]
+        );
+        assert_eq!(
+            sorted_ids(
+                &entries,
+                SortOrder {
+                    by: SortBy::Type,
+                    descending: true
+                }
+            ),
+            ["folder", "video", "image", "file", "audio"]
+        );
+    }
+
+    #[test]
+    fn raw_metadata_parses_numeric_sizes_and_rfc3339_offsets() {
+        let raw = serde_json::from_str(
+            r#"{"files":[
+                {"id":"east","name":"East","kind":"file","size":"2","modified_time":"1970-01-01T08:00:00+08:00"},
+                {"id":"west","name":"West","kind":"file","size":10,"modified_time":"1969-12-31T19:00:00-05:00"},
+                {"id":"fraction","name":"Fraction","kind":"file","modified_time":"1969-12-31T23:59:59.999Z"},
+                {"id":"invalid","name":"Invalid","kind":"file","size":"bad","modified_time":"not-a-date"},
+                {"id":"overflow","name":"Overflow","kind":"file","size":"18446744073709551616","modified_time":"1970-01-01T00:00:00"},
+                {"id":"missing","name":"Missing","kind":"file"}
+            ]}"#,
+        ).unwrap();
+        let page = normalize(raw, "", false);
+        assert_eq!(page.entries[0].bytes, Some(2));
+        assert_eq!(page.entries[0].modified, Some(0));
+        assert_eq!(page.entries[0].size, "2 B");
+        assert_eq!(page.entries[1].bytes, Some(10));
+        assert_eq!(page.entries[1].modified, Some(0));
+        assert_eq!(page.entries[2].modified, Some(-1));
+        for entry in &page.entries[3..] {
+            assert_eq!(entry.bytes, None);
+            assert_eq!(entry.modified, None);
+            assert_eq!(entry.modified_label(), "");
+        }
+        assert!(
+            page.entries[0]
+                .revision
+                .contains("1970-01-01T08:00:00+08:00")
+        );
+    }
+
+    #[test]
+    fn raw_cloud_page_preserves_non_media_files_and_stable_folder_order() {
+        let raw = serde_json::from_str(
+            r#"{
+            "files":[
+                {"id":"x","name":"notes.txt","kind":"drive#file","size":"123"},
+                {"id":"y","name":"01.MKV","kind":"drive#file","size":"4096","hash":"revision","starred":true},
+                {"id":"z","name":"Trips","kind":"drive#folder"}],
+            "next_page_token":"next"
+        }"#,
+        )
+        .unwrap();
+        let page = normalize(raw, "next", true);
+        assert_eq!(
+            page.entries
+                .iter()
+                .map(|entry| entry.kind)
+                .collect::<Vec<_>>(),
+            [Kind::Folder, Kind::Video, Kind::File]
+        );
+        assert_eq!(page.entries[1].size, "4.0 KB");
+        assert!(page.entries[1].starred);
+        assert!(!page.entries[0].starred);
+        assert!(page.next.is_empty());
+    }
+}

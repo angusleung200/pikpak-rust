@@ -1,0 +1,764 @@
+import { AboutSlint, ComboBox, ListView, Palette, ScrollView, LineEdit, CheckBox } from "std-widgets.slint";
+import { Action, Artwork, Glyph, Icons, Theme, Splitter } from "controls.slint";
+import { CardData, GalleryRow, FolderLine, PathPart, Branch, BrowserItem, ListHead } from "gallery.slint";
+import { Tools, Tool, ToolRow, DriveDialog } from "manage.slint";
+
+import { FileWindow, Transport, PlayerPane } from "player.slint";
+export { FileWindow, Transport }
+export { CardData, GalleryRow, FolderLine, PathPart }
+export { Tools, Tool, ToolRow }
+
+export struct Category { label: string, count: int }
+
+export component Workspace inherits Window {
+    title: "PikPak Rust";
+    icon: @image-url("../assets/pikpak.png");
+    preferred-width: 1330px;
+    preferred-height: 780px;
+    min-width: 800px;
+    min-height: 500px;
+    background: Theme.base;
+    default-font-size: 14px;
+    forward-focus: commands;
+    init => { Palette.color-scheme = ColorScheme.dark; }
+
+    in property <bool> connected;
+    in property <bool> busy;
+    in property <bool> can-back;
+    in property <bool> can-more;
+    in property <bool> fetching-more;
+    in property <bool> searching;
+    in property <bool> show-player;
+    in property <bool> has-media;
+    in property <bool> preview-art;
+    in property <bool> has-selection;
+    in property <bool> selection-starred;
+    in property <bool> can-open;
+    in property <string> title-text: "My Drive";
+    in property <string> selected-id;
+    in property <int> selected-index: -1;
+    in property <string> nav-selected;
+    in property <string> detail-title;
+    in property <string> detail-note;
+    in property <string> detail-kind;
+    in property <string> detail-modified;
+    in property <string> selection-action;
+    in property <string> playing-id;
+    in property <string> status: "Connecting to PikPak…";
+    in-out property <string> notice;
+    in property <string> notice-action;
+    callback open-notice();
+    in property <[PathPart]> pins;
+    in property <bool> is-pinned;
+    callback pin(string);
+    callback pinned-folder(string);
+    in-out property <bool> scope-local;
+    in-out property <int> filter-kind;
+    in-out property <int> filter-minutes;
+    in-out property <int> filter-height;
+    in-out property <string> extension;
+    private property <bool> filters-open;
+    private property <bool> has-filters: scope-local || filter-kind != 0 || filter-minutes != 0 || filter-height != 0 || extension != "";
+    function clear-filters() {
+        root.scope-local = false; root.filter-kind = 0; root.filter-minutes = 0; root.filter-height = 0; root.extension = "";
+    }
+
+    in property <string> count-text;
+    in property <int> entry-count;
+    in property <[Category]> contents;
+    in property <image> cover;
+    in property <[FolderLine]> folders;
+    in property <[GalleryRow]> rows;
+    in property <[PathPart]> path;
+    in-out property <string> search-text;
+    in-out property <bool> compact-detail;
+    in-out property <bool> show-detail: true;
+    in-out property <int> sort-index;
+    in property <bool> descending;
+    in property <bool> list-mode;
+    out property <float> gallery-y: gallery.content-y / 1px;
+    out property <float> gallery-height: gallery.height / 1px;
+    out property <int> columns: list-mode ? 1 : max(1, floor((gallery.width - 4px) / 180px));
+    out property <float> row-height: list-mode ? 52 : round(card-width * 0.5625 / 1px) + 68;
+    out property <bool> browser-visible: connected && !Transport.fullscreen-player && (wide || !compact-detail);
+    private property <bool> wide: self.width >= 1080px;
+    private property <bool> folder-tree: true;
+    private property <bool> inspector-visible: connected && (wide ? show-detail : compact-detail);
+    private property <bool> showing-media: has-media && show-player;
+    out property <bool> player-visible: showing-media && inspector-visible;
+    private property <bool> expanded-player: false;
+    private property <length> bar-height: Transport.fullscreen-player ? 0px : 66px;
+    in-out property <float> preferred-left;
+    in-out property <float> preferred-right;
+    callback save-widths();
+    private property <length> min-center: 440px;
+    private property <length> max-rail: min(440px, self.width - min-center - (wide && inspector-visible ? 326px : 0px));
+    private property <length> rail-width: !browser-visible || !folder-tree ? 0px :
+        clamp(preferred-left > 0 ? preferred-left * 1px : self.width < 1050px ? 185px : 216px, 180px, max-rail);
+    private property <length> max-side: self.width - rail-width - min-center;
+    private property <length> side-width: !inspector-visible ? 0px : Transport.fullscreen-player || !wide ? self.width :
+        clamp(expanded-player && showing-media ? self.width * 0.53 :
+            preferred-right > 0 ? preferred-right * 1px : min(446px, self.width * 0.277), 326px, max-side);
+    private property <length> card-width: max(100px, (gallery.width - 16px - (columns - 1) * 12px) / columns);
+    in-out property <int> tree-index: 0;
+    out property <bool> modal-open: about || signing-out || Tools.shown || filters-open;
+    out property <bool> mouse-back-enabled: can-back && browser-visible && !busy && !modal-open;
+    private property <bool> about;
+    private property <bool> signing-out;
+
+    callback account();
+    callback search(string);
+    callback back();
+    callback refresh();
+    callback more();
+    callback navigate(string);
+    callback select-folder(string);
+    callback click-folder(string);
+    callback expand-folder(string);
+    callback select-card(string, bool, bool);
+    callback select-all();
+    callback context-menu(string);
+    callback activate-card(string);
+    callback open-window(string);
+    callback activate-selection();
+    callback select-index(int);
+    callback sort-by(int);
+    callback choose-sort(int);
+    callback set-list(bool);
+    callback player-tab(bool);
+
+    public function scroll-to(y: float) { gallery.content-y = -max(0, y) * 1px; }
+    public function focus-player() { commands.focus(); }
+    public function sign-out-dialog() { root.signing-out = true; dialog.focus(); }
+    public function focus-library() { if root.browser-visible { files-focus.focus(); } else { commands.focus(); } }
+    public function show-notice() {
+        if notice-timeout.running { notice-timeout.restart(); } else { notice-timeout.start(); }
+    }
+    notice-timeout := Timer {
+        interval: 5s; running: false;
+        triggered => { root.notice = ""; self.stop(); }
+    }
+
+    function pick-folder(index: int) {
+        if index >= 0 && index < folders.length {
+            tree-index = index;
+            root.select-folder(root.folders[index].id);
+            if (index * 37px < -tree.content-y) {
+                tree.content-y = -index * 37px;
+            } else if ((index + 1) * 37px > tree.height - tree.content-y) {
+                tree.content-y = tree.height - (index + 1) * 37px;
+            }
+        }
+    }
+
+    function library() {
+        if (Transport.fullscreen-player) { Transport.fullscreen(); }
+        else { root.compact-detail = false; }
+    }
+
+    function close-dialog() {
+        root.about = false;
+        root.signing-out = false;
+        commands.focus();
+    }
+
+    function show-item-menu(id: string, px: length, py: length) {
+        if !root.busy && !Tools.working && !root.modal-open && id != "" {
+            root.context-menu(id);
+            item-menu.show({ x: px, y: py });
+        }
+    }
+
+    item-menu := ContextMenuArea {
+        x: 0; y: 0; width: 0px; height: 0px;
+        Menu {
+            MenuItem {
+                title: root.detail-kind == "Folder" ? "Open folder" : "Open in new window";
+                enabled: Tools.count == 1;
+                activated => { root.open-window(root.selected-id); }
+            }
+            MenuItem {
+                title: root.detail-kind == "Video" || root.detail-kind == "Audio" ? "Play in sidebar" : "Preview in sidebar";
+                enabled: Tools.count == 1 && root.can-open;
+                activated => { root.activate-card(root.selected-id); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: root.is-pinned ? "Unpin folder" : "Pin folder";
+                enabled: root.detail-kind == "Folder" && Tools.count == 1;
+                activated => { root.pin(root.selected-id); }
+            }
+            MenuItem { title: "Download…"; enabled: Tools.count == 1; activated => { Tools.open(Tool.download); } }
+            MenuItem { title: "Share…"; activated => { Tools.open(Tool.share); } }
+            MenuItem {
+                title: root.selection-starred ? "Remove star" : "Add star";
+                enabled: Tools.count == 1 && root.detail-kind != "Folder";
+                activated => { Tools.open(Tool.star); }
+            }
+            MenuSeparator {}
+            MenuItem { title: "Copy to…"; activated => { Tools.open(Tool.copy-items); } }
+            MenuItem { title: "Move to…"; activated => { Tools.open(Tool.move-items); } }
+            MenuItem { title: "Rename…"; enabled: Tools.count == 1; activated => { Tools.open(Tool.rename); } }
+            MenuSeparator {}
+            MenuItem { title: "Move to recycle bin…"; activated => { Tools.open(Tool.remove); } }
+        }
+    }
+
+    commands := FocusScope {
+        width: root.width; height: root.height;
+        enabled: !root.modal-open;
+        key-pressed(event) => {
+            if !Transport.fullscreen-player && !root.busy && !search-input.has-focus && root.connected {
+                if event.modifiers.control && event.modifiers.shift && (event.text == "n" || event.text == "N") { Tools.open(Tool.new-folder); return accept; }
+                if event.text == Key.F10 && event.modifiers.shift && Tools.count > 0 {
+                    root.show-item-menu(root.selected-id, root.rail-width + 40px, root.bar-height + 132px);
+                    return accept;
+                }
+                if event.text == Key.F2 && Tools.count == 1 { Tools.open(Tool.rename); return accept; }
+                if event.text == Key.Delete && Tools.count > 0 { Tools.open(Tool.remove); return accept; }
+            }
+            if (event.text == Key.F11 && root.showing-media) { Transport.fullscreen(); return accept; }
+            if (event.text == Key.Escape && (Transport.fullscreen-player || (!root.wide && root.compact-detail))) {
+                root.library(); return accept;
+            }
+            if (event.text == "f" && event.modifiers.control && root.connected && !root.busy) {
+                root.library();
+                search-input.focus(); search-input.select-all(); return accept;
+            }
+            if (event.text == Key.LeftArrow && event.modifiers.alt && root.can-back) { root.back(); return accept; }
+            if (!search-input.has-focus && root.showing-media && root.inspector-visible) {
+                return Transport.shortcut(event);
+            }
+            return reject;
+        }
+        header := Rectangle {
+            x: 0; y: 0; width: parent.width; height: root.bar-height;
+            visible: !Transport.fullscreen-player && root.connected;
+            background: Theme.rail;
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.edge; }
+            HorizontalLayout {
+                padding-left: 18px; padding-right: 18px;
+                padding-top: 14px; padding-bottom: 14px; spacing: 10px;
+                Rectangle {
+                    width: root.width >= 1050px ? 198px : 167px;
+                    HorizontalLayout {
+                        alignment: start; spacing: 10px;
+                        Image { width: 34px; height: 34px; source: root.icon; image-fit: contain; }
+                        Text { text: "PikPak Rust"; font-size: 18px; font-weight: 750; color: Theme.ink; vertical-alignment: center; }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle {
+                    width: min(490px, root.width * 0.385, root.width - 572px);
+                    border-color: search-input.has-focus ? Theme.accent : Theme.edge;
+                    border-width: 1px; border-radius: 9px; background: Theme.base;
+                    HorizontalLayout {
+                        spacing: 7px; padding-left: 10px; padding-right: 4px; padding-top: 3px; padding-bottom: 3px;
+                        Glyph { icon: Icons.search; width: 19px; height: 19px; cross-axis-self-alignment: center; }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            if root.search-text == "": Text {
+                                x: 0; width: parent.width; text: root.scope-local ? "Search this folder" : "Search all files and folders"; color: Theme.muted; vertical-alignment: center;
+                                font-size: 14px; overflow: elide;
+                            }
+                            search-input := TextInput {
+                                width: parent.width; height: parent.height; single-line: true;
+                                vertical-alignment: center; color: Theme.ink; font-size: 14px;
+                                text <=> root.search-text;
+                                enabled: !root.busy && root.connected;
+                                accessible-label: "Search My Drive";
+                                accepted => { root.search(self.text); }
+                                key-pressed(event) => {
+                                    if (event.text == Key.Escape) {
+                                        root.search-text = ""; root.clear-filters();
+                                        if (root.searching) { root.search(""); }
+                                        files-focus.focus();
+                                        return accept;
+                                    }
+                                    return reject;
+                                }
+                            }
+                        }
+                        Action {
+                            width: 32px; icon: Icons.sliders; hint: "Search filters"; on: root.has-filters; quiet: true; available: !root.busy;
+                            invoked => { root.filters-open = true; search-panel.focus(); }
+                        }
+                        if root.search-text == "" && !search-input.has-focus && root.width > 920px: Text {
+                            text: "Ctrl+F"; font-size: 12px; color: Theme.muted; vertical-alignment: center;
+                        }
+                        if root.search-text != "" || root.searching: Action {
+                            icon: Icons.clear; hint: "Clear search"; quiet: true; width: 29px; available: !root.busy;
+                            invoked => {
+                                root.search-text = ""; root.clear-filters();
+                                if (root.searching) { root.search(""); }
+                                search-input.focus();
+                            }
+                        }
+                        if root.search-text != "": Action {
+                            label: root.width > 900px ? "Search" : ""; icon: root.width <= 900px ? Icons.right : ""; hint: "Search"; width: root.width > 900px ? 68px : 30px; available: !root.busy;
+                            invoked => { root.search(root.search-text); }
+                        }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Action {
+                    width: 162px; icon: Icons.cloud; label: "Cloud download"; primary: true;
+                    available: !root.busy && !Tools.working;
+                    invoked => { Tools.open(Tool.cloud); }
+                }
+                Action { width: 35px; quiet: true; icon: Icons.info; hint: "About PikPak Rust"; invoked => { root.about = true; dialog.focus(); } }
+                Action {
+                    width: 106px; icon: Icons.account; label: "Account"; available: !root.busy && !Tools.working;
+                    invoked => { Tools.open(Tool.account); }
+                }
+            }
+        }
+
+        sidebar := Rectangle {
+            x: 0; y: root.bar-height; width: root.rail-width; height: max(1px, root.height - self.y);
+            visible: root.rail-width > 0; clip: true; background: Theme.rail;
+            Rectangle { x: parent.width - 1px; width: 1px; background: Theme.edge; }
+            VerticalLayout {
+                x: 10px; y: 10px; width: max(1px, parent.width - 20px); height: 155px; spacing: 2px;
+                Action { height: 37px; leading: true; icon: Icons.play; label: "Continue watching"; quiet: true; available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.watched); } }
+                Action { height: 37px; leading: true; icon: Icons.download; label: "Downloads"; quiet: true; available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.tasks); } }
+                Action { height: 37px; leading: true; icon: Icons.share; label: "My shares"; quiet: true; available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.shares); } }
+                Action { height: 37px; leading: true; icon: Icons.trash; label: "Recycle bin"; quiet: true; available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.trash); } }
+            }
+            private property <length> pins-height: root.pins.length == 0 ? 0px : min(root.pins.length * 35px, max(35px,min(116px,root.height - 470px)));
+            if root.pins.length > 0: ListView {
+                x: 9px; y: 172px; width: parent.width - 18px; height: sidebar.pins-height;
+                accessible-label: "Pinned folders";
+                for pin in root.pins: HorizontalLayout {
+                    height: 35px;
+                    Action { label: pin.title; icon: Icons.star; leading: true; quiet: true; horizontal-stretch: 1;
+                        available: !root.busy; invoked => { root.pinned-folder(pin.id); } }
+                    Action { width: 29px; icon: Icons.clear; hint: "Unpin " + pin.title; quiet: true;
+                        invoked => { root.pin(pin.id); } }
+                }
+            }
+            Rectangle { x: 15px; y: 175px + sidebar.pins-height; height: 1px; width: max(1px, parent.width - 30px); background: Theme.edge; }
+            Text { x: 19px; y: 196px + sidebar.pins-height; height: 19px; text: "Folders"; color: Theme.muted; font-weight: 600; font-size: 13px; }
+            Action {
+                x: parent.width - 108px; y: 188px + sidebar.pins-height; width: 98px; height: 32px;
+                quiet: true; glyph-size: 15px; available: !root.busy;
+                icon: root.descending && root.sort-index <= 1 ? Icons.descending : Icons.ascending;
+                label: root.sort-index == 1 ? "Modified" : "Name";
+                hint: root.sort-index == 1 ? "Reverse date order" : "Sort folders and files by name";
+                invoked => { root.sort-by(root.sort-index == 1 ? 1 : 0); }
+            }
+            tree-focus := FocusScope {
+                x: 9px; y: 227px + sidebar.pins-height; width: max(parent.width - 18px, 1px); height: max(1px, parent.height - self.y - 10px);
+                enabled: root.rail-width > 0px && !root.busy;
+                key-pressed(event) => {
+                    if (event.modifiers.alt || event.modifiers.control) { return reject; }
+                    if (root.tree-index >= root.folders.length) { root.tree-index = 0; }
+                    if (event.text == Key.Home) { root.pick-folder(0); return accept; }
+                    if (event.text == Key.End) { root.pick-folder(root.folders.length - 1); return accept; }
+                    if (event.text == Key.UpArrow) { root.pick-folder(max(0, root.tree-index - 1)); return accept; }
+                    if (event.text == Key.DownArrow) { root.pick-folder(min(root.folders.length - 1, root.tree-index + 1)); return accept; }
+                    if (event.text == Key.Return) { root.navigate(root.folders[root.tree-index].id); return accept; }
+                    if ((event.text == Key.RightArrow || event.text == Key.LeftArrow) && root.folders[root.tree-index].expandable) {
+                        if ((event.text == Key.RightArrow) != root.folders[root.tree-index].open) {
+                            root.expand-folder(root.folders[root.tree-index].id);
+                        }
+                        return accept;
+                    }
+                    return reject;
+                }
+                tree := ListView {
+                    width: parent.width; height: parent.height; accessible-label: "Folders";
+                    for node[i] in root.folders: Branch {
+                        node: node;
+                        current: !root.searching && root.nav-selected == node.id;
+                        selected: root.has-selection && root.selected-id == node.id && !self.current;
+                        keyboard-focus: tree-focus.has-focus && i == root.tree-index;
+                        available: !root.busy;
+                        manage(px, py) => { root.show-item-menu(node.id, px, py); }
+                        choose => { tree-focus.focus(); root.pick-folder(i); root.click-folder(node.id); }
+                        enter => { root.navigate(node.id); }
+                        expand => { tree-focus.focus(); root.tree-index = i; root.expand-folder(node.id); }
+                    }
+                }
+            }
+        }
+
+        browser := Rectangle {
+            x: root.rail-width; y: root.bar-height;
+            width: max(1px, root.width - self.x - (root.wide && !Transport.fullscreen-player ? root.side-width : 0px));
+            height: max(1px, root.height - self.y);
+            visible: root.browser-visible;
+            clip: true;
+            private property <length> pad: self.width > 660px ? 22px : 14px;
+            private property <length> inner: max(self.width - 2 * pad, 1px);
+            // Reserve the toolbar buttons and separators before eliding long paths.
+            private property <length> path-room: inner - 239px - (inner > 612px ? 98px : 0px)
+                - (inner >= 560px ? 68px : 0px) - max(0, root.path.length - 1) * 21px;
+            HorizontalLayout {
+                x: browser.pad; y: 13px; width: browser.inner; height: 34px;
+                spacing: 5px;
+                Action {
+                    width: 34px; quiet: true; icon: Icons.sidebar; on: root.folder-tree;
+                    hint: root.folder-tree ? "Hide folders" : "Show folders";
+                    invoked => { root.folder-tree = !root.folder-tree; }
+                }
+                Action {
+                    width: 34px; quiet: true; icon: Icons.left; hint: "Back (Alt+Left or mouse Back)";
+                    available: root.can-back && !root.busy; invoked => { root.back(); }
+                }
+                for part[index] in root.path: HorizontalLayout {
+                    spacing: 3px;
+                    if index > 0: Glyph { icon: Icons.right; width: 13px; height: 13px; cross-axis-self-alignment: center; }
+                    Action {
+                        label: part.title; quiet: true;
+                        width: min(self.preferred-width, max(1px, browser.path-room / max(root.path.length, 1)));
+                        available: !root.busy; invoked => { root.navigate(part.id); }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if browser.inner > 612px: Action {
+                    label: "Upload"; icon: Icons.upload; width: 93px; quiet: true;
+                    available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.upload); }
+                }
+                Action {
+                    icon: Icons.plus; hint: "New folder (Ctrl+Shift+N)"; width: 34px; quiet: true;
+                    available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.new-folder); }
+                }
+                Action {
+                    icon: Icons.more; solid: true; width: browser.inner < 560px ? 34px : 102px;
+                    label: browser.inner < 560px ? "" : Tools.count > 1 ? "Actions (" + Tools.count + ")" : "Actions";
+                    hint: "File actions and transfers"; available: !root.busy && !Tools.working;
+                    invoked => { Tools.open(Tool.files); }
+                }
+                Action { width: 34px; icon: Icons.refresh; quiet: true; hint: "Refresh folder"; available: !root.busy; invoked => { root.refresh(); } }
+                Action {
+                    width: 34px; icon: Icons.inspector; on: root.inspector-visible; quiet: true;
+                    hint: root.inspector-visible ? "Hide details" : root.showing-media ? "Show player" : "Show preview";
+                    invoked => {
+                        if (root.wide) { root.show-detail = !root.show-detail; }
+                        else { root.compact-detail = true; }
+                    }
+                }
+            }
+            HorizontalLayout {
+                x: browser.pad; y: 61px; height: 36px; width: browser.inner;
+                spacing: 8px;
+                Text {
+                    text: root.title-text; color: Theme.ink; font-size: browser.width < 560px ? 20px : 24px;
+                    font-weight: 700; vertical-alignment: center; overflow: elide; horizontal-stretch: 1;
+                    Tooltip { text: @markdown("\{root.title-text}"); }
+                }
+                if browser.width > 600px: Text { text: "Sort by"; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
+                ComboBox {
+                    width: 114px; model: ["Name", "Modified", "Size", "Type"]; enabled: !root.busy;
+                    current-index <=> root.sort-index; accessible-label: "Sort by";
+                    selected => { root.choose-sort(self.current-index); }
+                }
+                Action {
+                    width: 36px;
+                    icon: root.descending ? Icons.descending : Icons.ascending; available: !root.busy;
+                    hint: root.descending ? "Descending · switch to ascending" : "Ascending · switch to descending";
+                    invoked => { root.sort-by(root.sort-index); }
+                }
+                Rectangle {
+                    width: 78px; background: Theme.rail; border-radius: 9px;
+                    HorizontalLayout {
+                        padding: 2px; spacing: 2px;
+                        Action { width: 36px; icon: Icons.grid; on: !root.list-mode; quiet: true; hint: "Grid view"; invoked => { root.set-list(false); } }
+                        Action { width: 36px; icon: Icons.list; on: root.list-mode; quiet: true; hint: "List view"; invoked => { root.set-list(true); } }
+                    }
+                }
+            }
+            if root.list-mode: ListHead {
+                x: browser.pad; y: 104px; width: browser.inner - 16px; height: 34px;
+                field: root.sort-index; descending: root.descending; sort-by(index) => { root.sort-by(index); }
+            }
+            files-focus := FocusScope {
+                x: browser.pad; y: root.list-mode ? 141px : 112px;
+                width: browser.inner; height: max(1px, parent.height - self.y - 44px);
+                enabled: root.browser-visible && !root.busy && root.entry-count > 0;
+                key-pressed(event) => {
+                    if event.modifiers.control && event.text == "a" { root.select-all(); return accept; }
+                    if (event.modifiers.alt || event.modifiers.control) { return reject; }
+                    if (event.text == Key.Return) {
+                        if (root.selected-index >= 0) { root.open-window(root.selected-id); }
+                        else { root.select-index(0); }
+                        return accept;
+                    }
+                    if (event.text == Key.Home) { root.select-index(0); return accept; }
+                    if (event.text == Key.End) { root.select-index(root.entry-count - 1); return accept; }
+                    if (event.text == Key.UpArrow || event.text == Key.LeftArrow) {
+                        root.select-index(max(0, root.selected-index - (event.text == Key.UpArrow ? root.columns : 1)));
+                        return accept;
+                    }
+                    if (event.text == Key.DownArrow || event.text == Key.RightArrow) {
+                        root.select-index(root.selected-index < 0 ? 0 : min(root.entry-count - 1, root.selected-index + (event.text == Key.DownArrow ? root.columns : 1)));
+                        return accept;
+                    }
+                    return reject;
+                }
+                gallery := ListView {
+                    width: parent.width; height: parent.height;
+                    accessible-label: "Files and folders";
+                    for row in root.rows: Rectangle {
+                        height: root.row-height * 1px;
+                        for data[i] in row.cards: BrowserItem {
+                            x: i * (root.card-width + 12px); y: 0;
+                            width: root.card-width; height: parent.height - (root.list-mode ? 2px : 10px);
+                            item: data; selected: root.selected-id == data.id || data.marked;
+                            keyboard-focus: files-focus.has-focus && root.selected-id == data.id; list: root.list-mode;
+                            playing: root.playing-id == data.id; sort-date: root.sort-index == 1;
+                            available: !root.busy;
+                            select-item(ctrl, shift) => { files-focus.focus(); root.select-card(data.id, ctrl, shift); }
+                            manage(px, py) => { root.show-item-menu(data.id, px, py); }
+                            pop-out => { root.open-window(data.id); }
+                            open-item => { root.activate-card(data.id); }
+                        }
+                    }
+                }
+            }
+            if root.entry-count == 0: Rectangle {
+                x: browser.pad; y: files-focus.y; height: files-focus.height; width: browser.inner;
+                VerticalLayout {
+                    alignment: center; spacing: 12px;
+                    HorizontalLayout {
+                        alignment: center;
+                        Glyph { icon: root.searching ? Icons.search : Icons.folder; width: 40px; height: 40px; }
+                    }
+                    Text {
+                        text: root.status != "" ? root.status : root.searching ? "No matches. Try another name." : "This folder is empty";
+                        color: Theme.muted; wrap: word-wrap; horizontal-alignment: center;
+                    }
+                }
+            }
+            Rectangle {
+                x: browser.pad; y: parent.height - 43px; width: browser.inner; height: 43px;
+                Rectangle { y: 0; height: 1px; background: Theme.edge; }
+                HorizontalLayout {
+                    padding-top: 6px; padding-bottom: 5px; spacing: 12px;
+                    Text { text: Tools.count > 1 ? Tools.count + " selected" : root.count-text; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+                    if Tools.is-transfer: Action { label: "Transfer in progress"; width: 160px; invoked => { Tools.open(Tool.files); } }
+                    Text {
+                        text: root.fetching-more ? "Loading remaining items…" : root.entry-count == 0 ? "" : root.status;
+                        color: Theme.muted; font-size: 12px; vertical-alignment: center;
+                        horizontal-stretch: 1; overflow: elide;
+                        Tooltip { text: @markdown("\{root.status}"); }
+                    }
+                    if root.can-more: Action { label: "Load more"; available: !root.busy; invoked => { root.more(); } }
+                    if root.has-media && (!root.inspector-visible || !root.show-player): Action {
+                        width: 156px; label: Transport.picture-mode ? "View image" : "Return to player"; icon: Icons.play;
+                        hint: Transport.player-title; invoked => { root.player-tab(true); }
+                    }
+                }
+            }
+        }
+        inspector := Rectangle {
+            visible: root.inspector-visible; clip: true;
+            x: root.width - root.side-width; y: root.bar-height;
+            width: max(1px, root.side-width); height: max(1px, root.height - self.y);
+            background: Transport.fullscreen-player ? #06080b : Theme.rail;
+            Rectangle { x: 0px; width: 1px; background: Theme.edge; }
+            if !Transport.fullscreen-player: HorizontalLayout {
+                x: 12px; y: 13px; height: 34px; width: parent.width - 24px; spacing: 4px;
+                if !root.wide: Action { width: 98px; label: "Library"; icon: Icons.left; invoked => { root.library(); } }
+                if !root.has-media: Text {
+                    text: root.has-selection ? "Preview" : "Overview";
+                    vertical-alignment: center; color: Theme.muted; font-size: 13px; font-weight: 600;
+                }
+                if root.has-media: Action {
+                    width: 88px; label: root.has-selection ? "Preview" : "Overview"; quiet: true; on: !root.showing-media;
+                    invoked => { root.player-tab(false); }
+                }
+                if root.has-media: Action {
+                    width: 76px; label: Transport.picture-mode ? "Image" : "Player"; quiet: true; on: root.showing-media;
+                    invoked => { root.player-tab(true); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if root.wide && root.showing-media: Action {
+                    width: 32px; icon: root.expanded-player ? Icons.right : Icons.left; quiet: true;
+                    hint: root.expanded-player ? "Reduce player" : "Widen player";
+                    invoked => { root.expanded-player = !root.expanded-player; }
+                }
+                if root.wide: Action {
+                    width: 32px; icon: Icons.clear; quiet: true; hint: "Hide details";
+                    invoked => { root.show-detail = false; }
+                }
+            }
+            if !root.showing-media && !root.has-selection: ScrollView {
+                x: 19px; y: 65px; width: max(parent.width - 38px, 1px); height: parent.height - 80px;
+                VerticalLayout {
+                    alignment: start; spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Glyph {
+                            width: 24px; height: 24px; icon: root.searching ? Icons.search : root.nav-selected == "" ? Icons.cloud : Icons.folder;
+                            tint: Theme.accent; cross-axis-self-alignment: center;
+                        }
+                        Text { text: root.title-text; color: Theme.ink; font-size: 18px; font-weight: 650; wrap: char-wrap; horizontal-stretch: 1; }
+                    }
+                    for category in root.contents: HorizontalLayout {
+                        height: 25px;
+                        Text { text: category.label; color: Theme.muted; vertical-alignment: center; }
+                        Text { text: category.count; color: Theme.ink; horizontal-alignment: right; vertical-alignment: center; }
+                    }
+                    Rectangle { height: 1px; background: Theme.edge; }
+                    Text { text: "Select an item to preview it. Double-click or press Enter to open."; wrap: word-wrap; color: Theme.muted; font-size: 13px; }
+                }
+            }
+            if !root.showing-media && root.has-selection: VerticalLayout {
+                x: 16px; y: 62px; width: parent.width - 32px; height: parent.height - 78px;
+                spacing: 13px;
+                Artwork {
+                    height: min(240px, (root.side-width - 34px) * 0.5625, (root.height - 230px) * 0.55);
+                    picture: root.cover; art: root.preview-art; kind: root.detail-kind;
+                }
+                if root.can-open: Action {
+                    label: root.selection-action; primary: true; height: 40px;
+                    icon: root.detail-kind == "Image" ? Icons.expand : Icons.play; solid: root.detail-kind != "Image";
+                    invoked => { root.activate-selection(); }
+                }
+                if Tools.count > 0: Action {
+                    label: Tools.count > 1 ? "Actions for " + Tools.count + " items" : "File actions";
+                    height: 36px; icon: Icons.more; solid: true;
+                    available: !Tools.working && !root.busy; invoked => { Tools.open(Tool.files); }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 12px; alignment: start;
+                        Text { text: root.detail-title; wrap: char-wrap; color: Theme.ink; font-size: 17px; font-weight: 650; }
+                        Text { text: root.detail-note; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+                        if root.detail-modified != "": Text { text: "Modified  " + root.detail-modified; color: Theme.muted; font-size: 13px; }
+                    }
+                }
+            }
+            if root.showing-media: PlayerPane {
+                x: Transport.fullscreen-player ? 0px : 14px; y: Transport.fullscreen-player ? 0px : 61px;
+                width: max(1px, parent.width - 2 * self.x); height: parent.height - self.y - (Transport.fullscreen-player ? 0px : 8px);
+            }
+        }
+
+        if root.rail-width > 0px: Splitter {
+            x: root.rail-width - self.width / 2; y: root.bar-height; height: parent.height - self.y;
+            drag(delta) => { root.preferred-left = clamp(root.rail-width + delta, 180px, root.max-rail) / 1px; }
+            reset => { root.preferred-left = 0; }
+            save => { root.save-widths(); }
+        }
+        if root.browser-visible && root.wide && root.inspector-visible: Splitter {
+            x: root.width - root.side-width - self.width / 2; y: root.bar-height; height: parent.height - self.y;
+            drag(delta) => {
+                root.preferred-right = clamp(root.side-width - delta, 326px, root.max-side) / 1px;
+                root.expanded-player = false;
+            }
+            reset => { root.preferred-right = 0; root.expanded-player = false; }
+            save => { root.save-widths(); }
+        }
+        if !root.connected: Rectangle {
+            background: Theme.base;
+            VerticalLayout {
+                alignment: center; spacing: 15px; padding-left: 24px; padding-right: 24px;
+                HorizontalLayout { alignment: center;
+                    Image { width: 66px; height: 66px; source: root.icon; image-fit: contain; }
+                }
+                Text { text: "PikPak Rust"; color: Theme.ink; font-size: 27px; font-weight: 750; horizontal-alignment: center; }
+                Text {
+                    text: root.status == "" ? "Sign in to browse your drive and play media." : root.status;
+                    color: Theme.muted; font-size: 15px; wrap: word-wrap; horizontal-alignment: center;
+                }
+                HorizontalLayout { alignment: center;
+                    Action {
+                        height: 40px; width: 194px; primary: true; available: !root.busy;
+                        label: root.busy ? "Connecting…" : "Sign in with PikPak";
+                        invoked => { root.account(); }
+                    }
+                }
+                HorizontalLayout { alignment: center;
+                    Action { quiet: true; label: "About"; invoked => { root.about = true; dialog.focus(); } }
+                }
+            }
+        }
+    }
+
+    if root.notice != "" && !root.modal-open: Rectangle {
+        x: (parent.width - self.width)/2; y: parent.height - self.height - 24px;
+        width: min(550px, parent.width - 40px); height: 54px;
+        background: Theme.hover; border-color: Theme.accent; border-width: 1px; border-radius: 8px;
+        HorizontalLayout {
+            padding: 9px; spacing: 9px;
+            Text { text: root.notice; color: Theme.ink; horizontal-stretch: 1; vertical-alignment: center; overflow: elide;
+                Tooltip { text: @markdown("\{root.notice}"); }
+            }
+            if root.notice-action != "": Action { width: 108px; label: root.notice-action; primary: true; available: !root.busy; invoked => { root.open-notice(); } }
+            Action { width: 32px; quiet: true; icon: Icons.clear; hint: "Dismiss"; invoked => { root.notice = ""; } }
+        }
+    }
+    search-panel := FocusScope {
+        visible: root.filters-open; enabled: root.filters-open;
+        key-pressed(event) => {
+            if event.text == Key.Escape {root.filters-open = false; commands.focus(); return accept;}
+            return reject;
+        }
+        TouchArea { clicked => { root.filters-open = false; commands.focus(); } }
+        Rectangle {
+            x: (parent.width - self.width)/2; y: 60px; width: 410px; height: filter-stack.preferred-height;
+            border-radius: 12px; background: Theme.panel; border-color: Theme.edge; border-width: 1px;
+            drop-shadow-color: #00000060; drop-shadow-blur: 16px; drop-shadow-offset-y: 6px;
+            TouchArea {}
+            filter-stack := VerticalLayout {
+                padding: 18px; spacing: 12px;
+                Text { text: "Search & filter"; font-size: 18px; font-weight: 650; color: Theme.ink; }
+                LineEdit { text <=> root.search-text; placeholder-text: "Name (optional)"; accessible-label: "Name"; }
+                CheckBox { text: "Search names in this folder and subfolders"; checked <=> root.scope-local; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    ComboBox { current-index <=> root.filter-kind; accessible-label: "Type"; model: ["All types","Videos","Audio","Images","Folders","Files only"]; }
+                    LineEdit { text <=> root.extension; placeholder-text: "e.g. mp4, mkv"; accessible-label: "Extensions"; }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    ComboBox { current-index <=> root.filter-minutes; accessible-label: "Duration"; model: ["Any duration","5+ minutes","20+ minutes","1+ hour","2+ hours"]; }
+                    ComboBox { current-index <=> root.filter-height; accessible-label: "Resolution"; model: ["Any resolution","480p or higher","720p or higher","1080p or higher","2160p or higher"]; }
+                }
+                Text { text: "Leave the name empty to filter the current folder."; font-size: 12px; color: Theme.muted; }
+                HorizontalLayout {
+                    spacing: 10px; height: 36px;
+                    Action { label: "Reset"; width: 88px; invoked => { root.clear-filters(); } }
+                    Action { label: "Apply filters"; primary: true; horizontal-stretch: 1;
+                        invoked => { root.filters-open = false; commands.focus(); root.search(root.search-text); } }
+                }
+            }
+        }
+    }
+    DriveDialog {}
+    dialog := FocusScope {
+        visible: root.signing-out || root.about; enabled: root.signing-out || root.about;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.close-dialog(); return accept; }
+            return reject;
+        }
+        Rectangle {
+            background: #060810c9;
+            TouchArea { clicked => { root.close-dialog(); } }
+            Rectangle {
+                x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                width: 380px; height: root.signing-out ? 172px : 220px;
+                background: Theme.panel; border-radius: 11px; border-width: 1px; border-color: Theme.edge;
+                TouchArea {}
+                VerticalLayout {
+                    padding: 18px; spacing: 14px;
+                    Text { text: root.signing-out ? "Sign out of PikPak?" : "PikPak Rust for Ubuntu"; color: Theme.ink; font-weight: 700; font-size: 18px; }
+                    if root.signing-out: Text {
+                        text: "Playback will stop and cached previews for this account will be cleared.";
+                        wrap: word-wrap; color: Theme.muted; font-size: 14px;
+                    }
+                    if root.about: AboutSlint { height: 100px; }
+                    HorizontalLayout {
+                        height: 36px; spacing: 10px;
+                        Action { label: root.signing-out ? "Cancel" : "Close"; invoked => { root.close-dialog(); } }
+                        if root.signing-out: Action { label: "Sign out"; invoked => { root.close-dialog(); root.account(); } }
+                    }
+                }
+            }
+        }
+    }
+}

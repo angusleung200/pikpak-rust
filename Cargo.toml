@@ -1,0 +1,32 @@
+[package]
+name = "pikpak-rust"
+version = "0.8.1"
+edition = "2024"
+rust-version = "1.95"
+build = "build.rs"
+
+[dependencies]
+anyhow = "1"
+bendy = "0.6.1"
+tempfile = "3.27"
+gio = { version = "0.22", features = ["v2_60"] }
+gstreamer = "0.25"
+gstreamer-app = "0.25"
+gstreamer-video = "0.25"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-native-roots"] }
+rfd = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "unstable-winit-030", "renderer-femtovg", "renderer-software", "software-renderer-systemfonts", "accessibility"] }
+wait-timeout = "0.2"
+
+[build-dependencies]
+slint-build = "=1.19.1"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = "debuginfo"

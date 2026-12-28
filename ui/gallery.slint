@@ -1,0 +1,230 @@
+import { Action, Artwork, Glyph, Icons, Theme } from "controls.slint";
+
+export struct CardData {
+    id: string, title: string, kind: string, size: string,
+    modified: string, image: image, art: bool, marked: bool, starred: bool,
+}
+export struct GalleryRow { cards: [CardData] }
+export struct FolderLine { id: string, title: string, depth: int, open: bool, expandable: bool }
+export struct PathPart { id: string, title: string }
+
+export component BrowserItem inherits Rectangle {
+    in property <CardData> item;
+    in property <bool> selected;
+    in property <bool> keyboard-focus;
+    in property <bool> list;
+    in property <bool> playing;
+    in property <bool> available;
+    in property <bool> sort-date;
+    callback select-item(bool, bool);
+    callback manage(length, length);
+    callback open-item();
+    callback pop-out();
+    private property <bool> is-folder: item.kind == "Folder";
+    private property <bool> playable: item.kind == "Audio" || item.kind == "Video";
+    private property <string> action: item.kind == "Image" ? "View" : "Play";
+    border-radius: root.list ? 6px : 11px;
+    border-color: root.selected ? (root.keyboard-focus ? Theme.focus : Theme.accent) : transparent;
+    border-width: root.selected && root.keyboard-focus ? 2px : 1px;
+    background: root.selected ? Theme.selected : area.has-hover ? Theme.surface : transparent;
+    accessible-role: button;
+    accessible-label: root.item.title + " · " + root.item.kind;
+    accessible-enabled: available;
+    accessible-action-default => { if (available) { root.pop-out(); } }
+    if !root.list: VerticalLayout {
+        padding: 6px; spacing: 5px;
+        Artwork {
+            picture: root.item.image; art: root.item.art;
+            kind: root.item.kind; playing: root.playing;
+            vertical-stretch: 1;
+        }
+        Text {
+            height: 20px; text: root.item.title; color: Theme.ink; font-size: 14px;
+            font-weight: 550; overflow: elide; vertical-alignment: center;
+            Tooltip { text: @markdown("\{root.item.title}"); }
+        }
+        HorizontalLayout {
+            height: 16px; spacing: 5px;
+            Text {
+                text: root.item.kind + (root.sort-date && root.item.modified != "" ? "  ·  " + root.item.modified :
+                    root.item.size != "" ? "  ·  " + root.item.size : "");
+                font-size: 12px; color: root.is-folder ? Theme.folder : Theme.muted; overflow: elide; vertical-alignment: center;
+            }
+        }
+    }
+    if root.list: HorizontalLayout {
+        spacing: 10px; padding-left: 8px; padding-right: 8px; padding-top: 6px; padding-bottom: 6px;
+        Artwork {
+            width: 64px; small: true; kind: root.item.kind;
+            picture: root.item.image; art: root.item.art;
+        }
+        if root.is-folder: Glyph { icon: Icons.folder; tint: Theme.folder; solid: true; cross-axis-self-alignment: center; }
+        if root.item.starred: Glyph { icon: Icons.star; tint: Theme.folder; solid: true; cross-axis-self-alignment: center; }
+        Text {
+            text: root.item.title; horizontal-stretch: 1; min-width: 60px;
+            overflow: elide; font-size: 14px; vertical-alignment: center;
+            color: root.playing ? Theme.accent : Theme.ink;
+            Tooltip { text: @markdown("\{root.item.title}"); }
+        }
+        if root.width >= 530px: Text {
+            width: 66px; text: root.item.kind; color: Theme.muted;
+            font-size: 13px; vertical-alignment: center;
+        }
+        if root.width >= 420px: Text {
+            width: 96px; text: root.item.modified; color: Theme.muted;
+            font-size: 13px; vertical-alignment: center;
+        }
+        Text {
+            width: 80px; text: root.item.size; color: Theme.muted;
+            font-size: 13px; vertical-alignment: center; horizontal-alignment: right;
+        }
+    }
+    if root.item.starred && !root.list: Rectangle {
+        x: 14px; y: 14px; width: 25px; height: 23px; border-radius: 5px; background: #0c0f17de;
+        Glyph { icon: Icons.star; tint: Theme.folder; solid: true; width: 16px; height: 16px; }
+    }
+    area := TouchArea {
+        enabled: root.available; mouse-cursor: pointer;
+        private property <bool> ctrl;
+        private property <bool> shift;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.up { root.manage(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                self.ctrl = event.modifiers.control;
+                self.shift = event.modifiers.shift;
+            }
+        }
+        clicked => { root.select-item(self.ctrl, self.shift); }
+        double-clicked => { if !self.ctrl && !self.shift { root.pop-out(); } }
+    }
+    if root.playable || root.item.kind == "Image": Rectangle {
+        x: root.list ? 24px : parent.width - 47px;
+        y: root.list ? (root.height - self.height)/2 : root.height - 92px;
+        width: 32px; height: 32px; border-radius: 16px;
+        background: play.has-hover ? Theme.accent : #0c101cd8;
+        visible: !root.list || area.has-hover || play.has-hover || root.selected;
+        Glyph {
+            width: 16px; height: 16px; x: 8px; y: 8px;
+            icon: root.playable ? Icons.play : Icons.expand;
+            solid: root.playable; tint: play.has-hover ? Theme.dark : Theme.ink;
+        }
+        accessible-role: button; accessible-label: root.action + " " + root.item.title;
+        accessible-action-default => { if (root.available) { root.open-item(); } }
+        play := TouchArea {
+            enabled: root.available; mouse-cursor: pointer;
+            pointer-event(event) => {
+                if event.button == PointerEventButton.right && event.kind == PointerEventKind.up {
+                    root.manage(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                }
+            }
+            clicked => { root.open-item(); }
+        }
+        Tooltip { text: @markdown("\{root.action}"); }
+    }
+}
+
+component HeaderField inherits Rectangle {
+    in property <string> label;
+    in property <bool> sorted;
+    in property <bool> descending;
+    in property <bool> right;
+    callback sort();
+    accessible-role: button;
+    accessible-label: label + (sorted ? (descending ? ", descending" : ", ascending") : "");
+    accessible-action-default => { root.sort(); }
+    border-color: fs.has-focus ? Theme.focus : transparent;
+    border-width: 2px; border-radius: 4px;
+    HorizontalLayout {
+        alignment: root.right ? end : start; spacing: 5px;
+        Text {
+            text: root.label; color: root.sorted ? Theme.accent : touch.has-hover ? Theme.ink : Theme.muted;
+            font-size: 12px; font-weight: 650; vertical-alignment: center;
+        }
+        if root.sorted: Glyph {
+            icon: root.descending ? Icons.descending : Icons.ascending;
+            width: 15px; height: 15px; tint: Theme.accent;
+            cross-axis-self-alignment: center;
+        }
+    }
+    fs := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") { root.sort(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); root.sort(); } }
+}
+
+export component ListHead inherits Rectangle {
+    in property <int> field;
+    in property <bool> descending;
+    callback sort-by(int);
+    HorizontalLayout {
+        padding-left: 8px; padding-right: 8px; spacing: 10px;
+        HeaderField { horizontal-stretch: 1; label: "Name"; sorted: root.field == 0; descending: root.descending; sort => { root.sort-by(0); } }
+        if root.width >= 530px: HeaderField { width: 66px; label: "Type"; sorted: root.field == 3; descending: root.descending; sort => { root.sort-by(3); } }
+        if root.width >= 420px: HeaderField { width: 96px; label: "Modified"; sorted: root.field == 1; descending: root.descending; sort => { root.sort-by(1); } }
+        HeaderField { width: 80px; label: "Size"; right: true; sorted: root.field == 2; descending: root.descending; sort => { root.sort-by(2); } }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.edge; }
+}
+
+export component Branch inherits Rectangle {
+    in property <FolderLine> node;
+    in property <bool> current;
+    in property <bool> selected;
+    in property <bool> keyboard-focus;
+    in property <bool> available;
+    callback manage(length, length);
+    callback choose();
+    callback enter();
+    callback expand();
+    height: 37px;
+    border-radius: 7px;
+    background: root.current ? Theme.selected : hit.has-hover ? Theme.hover : transparent;
+    border-width: root.keyboard-focus ? 2px : 1px;
+    border-color: root.keyboard-focus ? Theme.focus : root.selected ? Theme.accent : transparent;
+    accessible-role: button;
+    accessible-label: node.title;
+    accessible-action-default => { if (available) { root.enter(); } }
+    private property <length> indent: min(root.node.depth, 5) * 12px;
+    if root.current: Rectangle {
+        x: 0; y: 10px; width: 3px; height: 17px; border-radius: 1.5px; background: Theme.accent;
+    }
+    if root.node.expandable: Glyph {
+        x: root.indent + 8px; y: 11px;
+        width: 15px; height: 15px; icon: root.node.open ? Icons.down : Icons.right;
+        tint: chevron.has-hover ? Theme.ink : Theme.muted;
+    }
+    if !root.node.id.starts-with("more-folders:"): Glyph {
+        x: root.indent + 29px; y: 9px; width: 19px; height: 19px;
+        icon: root.node.depth == 0 ? Icons.cloud : Icons.folder;
+        tint: root.node.depth == 0 ? Theme.accent : Theme.folder; solid: root.node.depth > 0;
+    }
+    Text {
+        x: root.indent + 56px; width: max(10px, parent.width - self.x - 7px);
+        text: root.node.title; color: root.current ? Theme.accent : Theme.ink;
+        vertical-alignment: center; font-size: 13px; overflow: elide;
+        font-weight: root.current ? 650 : 450;
+    }
+    hit := TouchArea {
+        mouse-cursor: pointer; enabled: root.available;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.up
+                && root.node.id != "" && !root.node.id.starts-with("more-folders:") {
+                root.manage(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+        clicked => { if (root.node.id.starts-with("more-folders:")) { root.enter(); } else { root.choose(); } }
+        double-clicked => { if (!root.node.id.starts-with("more-folders:")) { root.enter(); } }
+    }
+    chevron := TouchArea {
+        x: root.indent; width: root.node.expandable ? 29px : 0px;
+        mouse-cursor: pointer; enabled: root.available && root.node.expandable;
+        accessible-role: button;
+        accessible-label: (root.node.open ? "Collapse " : "Expand ") + root.node.title;
+        accessible-action-default => { if (self.enabled) { root.expand(); } }
+        clicked => { root.expand(); }
+    }
+    Tooltip { text: @markdown("\{root.node.title}"); }
+}

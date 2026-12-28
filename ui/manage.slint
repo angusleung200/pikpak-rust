@@ -1,0 +1,398 @@
+import { CheckBox, ComboBox, LineEdit, ListView, TextEdit } from "std-widgets.slint";
+import { Action, Icons, Glyph, Theme } from "controls.slint";
+
+export enum Tool {
+    closed, files, cloud, tasks, new-folder, rename, move-items, copy-items,
+    star, remove, upload, download, share, save-share, shares, trash,
+    cancel-task, revoke, restore, account, result, destination,
+    watched, shared-files, restored, task-detail,
+}
+
+export struct ToolRow {
+    id: string,
+    title: string,
+    detail: string,
+    progress: float,
+    action: string,
+    checked: bool,
+}
+
+export global Tools {
+    in property <Tool> page;
+    in property <string> title;
+    in property <string> subject;
+    in property <string> save-to;
+    in property <string> note;
+    in property <string> error;
+    in property <string> action;
+    in property <bool> task-complete;
+    in property <int> pick-count;
+    in property <[string]> recent;
+    callback recent-target(int);
+    callback torrents();
+    callback inspect(string);
+    callback toggle-shared(string);
+    pure callback batch-summary(string) -> string;
+    in property <bool> authorizing;
+    in property <bool> needs-access;
+    in property <bool> working;
+    in property <bool> loading;
+    in property <bool> is-transfer;
+    in property <bool> has-more;
+    in property <bool> can-up;
+    in property <bool> starred;
+    in property <bool> single;
+    in property <bool> has-files;
+    in property <bool> is-file;
+    in property <bool> has-previous;
+    in property <int> count;
+    in property <[ToolRow]> rows;
+    in-out property <string> value;
+    in-out property <string> password;
+    in-out property <int> expiry;
+    in-out property <bool> protect;
+    in-out property <bool> copied;
+    out property <bool> shown: page != Tool.closed;
+    out property <bool> form: page == Tool.new-folder || page == Tool.rename || page == Tool.cloud ||
+        page == Tool.upload || page == Tool.download || page == Tool.save-share;
+    out property <bool> destination-form: page == Tool.move-items || page == Tool.copy-items ||
+        page == Tool.upload || page == Tool.save-share || page == Tool.cloud || page == Tool.new-folder;
+    out property <bool> listing: page == Tool.tasks || page == Tool.shares ||
+        page == Tool.trash || page == Tool.destination || page == Tool.watched ||
+        page == Tool.shared-files || page == Tool.restored || page == Tool.task-detail;
+    out property <bool> allow-close: !working || is-transfer;
+
+    callback open(Tool);
+    callback close();
+    callback go-back();
+    callback submit();
+    callback refresh(bool);
+    callback choose(string);
+    callback folder-up();
+    callback browse(bool);
+    callback authorize();
+    callback sign-out();
+}
+
+component MenuButton inherits Action {
+    in property <Tool> target;
+    height: 39px;
+    horizontal-stretch: 1;
+    invoked => { Tools.open(root.target); }
+}
+
+component FileMenu inherits VerticalLayout {
+    spacing: 9px;
+    if Tools.has-files: Text {
+        text: Tools.subject; font-size: 14px; color: Theme.accent; overflow: elide;
+        height: 23px; vertical-alignment: center;
+        Tooltip { text: @markdown("\{Tools.subject}"); }
+    }
+    if Tools.has-files: HorizontalLayout {
+        spacing: 8px; height: 39px;
+        MenuButton { label: "Rename"; target: Tool.rename; available: Tools.single; }
+        MenuButton { label: "Move to…"; target: Tool.move-items; }
+        MenuButton { label: "Copy to…"; target: Tool.copy-items; }
+    }
+    if Tools.has-files: HorizontalLayout {
+        spacing: 8px; height: 39px;
+        MenuButton { label: "Download"; icon: Icons.download; target: Tool.download; available: Tools.single; }
+        MenuButton { label: "Share"; icon: Icons.share; target: Tool.share; }
+        MenuButton { label: Tools.starred ? "Unstar" : "Star"; icon: Icons.star; target: Tool.star; available: Tools.single && Tools.is-file; }
+    }
+    if Tools.has-files: MenuButton { label: "Move to recycle bin"; icon: Icons.trash; target: Tool.remove; }
+    if Tools.has-files: Rectangle { height: 1px; background: Theme.edge; }
+    Text {
+        text: "Add to  " + Tools.save-to; color: Theme.muted; height: 20px; overflow: elide;
+    }
+    HorizontalLayout {
+        spacing: 8px; height: 39px;
+        MenuButton { label: "New folder"; icon: Icons.folder; target: Tool.new-folder; }
+        MenuButton { label: "Upload"; icon: Icons.upload; target: Tool.upload; }
+        MenuButton { label: "Save a share"; icon: Icons.share; target: Tool.save-share; }
+    }
+    HorizontalLayout {
+        spacing: 8px; height: 39px;
+        MenuButton { label: "Downloads"; icon: Icons.cloud; target: Tool.tasks; }
+        MenuButton { label: "My shares"; target: Tool.shares; }
+        MenuButton { label: "Recycle bin"; icon: Icons.trash; target: Tool.trash; }
+    }
+}
+
+component ToolList inherits VerticalLayout {
+    spacing: 8px;
+    HorizontalLayout {
+        height: 34px; spacing: 8px;
+        if Tools.page == Tool.destination || Tools.page == Tool.shared-files: Action {
+            width: 34px; icon: Icons.up; hint: "Parent folder"; available: Tools.can-up && !Tools.loading;
+            invoked => { Tools.folder-up(); }
+        }
+        if Tools.page == Tool.destination: Text {
+            text: Tools.save-to; color: Theme.ink; vertical-alignment: center;
+            horizontal-stretch: 1; overflow: elide;
+            Tooltip { text: @markdown("\{Tools.save-to}"); }
+        }
+        if Tools.page == Tool.shared-files || Tools.page == Tool.task-detail: Text {
+            text: Tools.subject; color: Theme.accent; font-weight: 600;
+            overflow: elide; vertical-alignment: center; horizontal-stretch: 1;
+        }
+        if Tools.page == Tool.watched: Action {
+            width: 155px; label: "Clear history"; icon: Icons.trash; available: Tools.rows.length > 0;
+            invoked => { Tools.inspect(""); }
+        }
+        if Tools.page == Tool.task-detail && Tools.task-complete: Action {
+            label: "Open"; icon: Icons.play; invoked => { Tools.inspect("open"); }
+        }
+        if Tools.page == Tool.task-detail && Tools.task-complete: Action {
+            label: "Open folder"; icon: Icons.folder; invoked => { Tools.inspect("folder"); }
+        }
+        if Tools.page == Tool.shares: Action {
+            width: 140px; label: "Saved history"; invoked => { Tools.open(Tool.restored); }
+        }
+        if Tools.page == Tool.tasks: Action {
+            width: 158px; icon: Icons.plus; label: "Cloud download"; primary: true;
+            invoked => { Tools.open(Tool.cloud); }
+        }
+        if Tools.page == Tool.shares: Action {
+            label: "Save a share"; icon: Icons.plus; width: 140px;
+            invoked => { Tools.open(Tool.save-share); }
+        }
+        if Tools.page != Tool.destination && Tools.page != Tool.task-detail && Tools.page != Tool.shared-files: Rectangle { horizontal-stretch: 1; }
+        if Tools.has-more: Action {
+            label: "Load more"; width: 104px; available: !Tools.loading;
+            invoked => { Tools.refresh(true); }
+        }
+        Action {
+            width: 34px; icon: Icons.refresh; hint: "Refresh"; available: !Tools.loading;
+            invoked => { Tools.refresh(false); }
+        }
+    }
+    Rectangle {
+        background: Theme.base; border-radius: 8px; clip: true; vertical-stretch: 1;
+        if Tools.rows.length == 0: Text {
+            text: Tools.loading ? "Loading…" : Tools.error != "" ? "" :
+                Tools.page == Tool.destination ? "No subfolders" :
+                Tools.page == Tool.watched ? "Videos and audio you start will appear here." :
+                Tools.page == Tool.shared-files ? "Nothing in this folder" :
+                Tools.page == Tool.restored ? "No saved shares" :
+                Tools.page == Tool.task-detail ? "No task details" :
+                Tools.page == Tool.shares ? "No shared links" :
+                Tools.page == Tool.trash ? "Recycle bin is empty" : "No cloud downloads";
+            color: Theme.muted; horizontal-alignment: center; vertical-alignment: center;
+        }
+        ListView {
+            width: parent.width; height: parent.height; accessible-label: Tools.title;
+            for record in Tools.rows: Rectangle {
+                height: Tools.page == Tool.destination ? 45px : 68px;
+                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.edge; }
+                HorizontalLayout {
+                    padding-left: 11px; padding-right: 14px; spacing: 10px;
+                    if Tools.page == Tool.shared-files: CheckBox {
+                        height: 30px; cross-axis-self-alignment: center; checked: record.checked; enabled: !Tools.working;
+                        accessible-label: "Select " + record.title;
+                        toggled => { Tools.toggle-shared(record.id); }
+                    }
+                    if Tools.page == Tool.destination: Glyph {
+                        icon: Icons.folder; tint: Theme.folder; solid: true; cross-axis-self-alignment: center;
+                    }
+                    VerticalLayout {
+                        alignment: center; spacing: 4px; horizontal-stretch: 1;
+                        Text {
+                            text: record.title; overflow: elide; font-weight: 600; color: Theme.ink;
+                            Tooltip { text: @markdown("\{record.title}"); }
+                        }
+                        if record.detail != "": Text {
+                            text: record.detail; overflow: elide; color: Theme.muted; font-size: 12px;
+                            Tooltip { text: @markdown("\{record.detail}"); }
+                        }
+                        if record.progress >= 0: Rectangle {
+                            height: 4px; border-radius: 2px; background: Theme.hover;
+                            Rectangle { x: 0; width: parent.width * record.progress; background: Theme.accent; border-radius: 2px; }
+                        }
+                    }
+                    if Tools.page == Tool.tasks: Action {
+                        label: "Details"; width: 78px; height: 32px; cross-axis-self-alignment: center;
+                        invoked => { Tools.inspect(record.id); }
+                    }
+                    if Tools.page == Tool.watched: Action {
+                        width: 34px; height: 32px; cross-axis-self-alignment: center;
+                        icon: Icons.clear; quiet: true; hint: "Remove from history";
+                        invoked => { Tools.inspect(record.id); }
+                    }
+                    if record.action != "": Action {
+                        width: 92px; height: 32px; cross-axis-self-alignment: center;
+                        label: record.action; available: !Tools.working;
+                        invoked => { Tools.choose(record.id); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component EntryFields inherits VerticalLayout {
+    spacing: 7px;
+    Text {
+        color: Theme.muted; height: 19px; font-size: 13px;
+        text: Tools.page == Tool.cloud ? "URL or magnet link" :
+            Tools.page == Tool.save-share ? "PikPak link or share ID" :
+            Tools.page == Tool.upload ? "Local file or folder" :
+            Tools.page == Tool.download ? "Save on this computer" : "Name";
+    }
+    HorizontalLayout {
+        height: 38px; spacing: 6px;
+        line := LineEdit {
+            enabled: !Tools.working;
+            text <=> Tools.value;
+            placeholder-text: Tools.page == Tool.cloud ? "https://…   or   magnet:?xt=…" :
+                Tools.page == Tool.upload || Tools.page == Tool.download ? "Enter an absolute path or browse" :
+                Tools.page == Tool.save-share ? "Paste a share link" : "Enter a name";
+            accessible-label: Tools.title;
+            accepted => { if (Tools.value != "" && !Tools.working) { Tools.submit(); } }
+            init => { self.focus(); if (Tools.page == Tool.rename) { self.select-all(); } }
+        }
+        if Tools.page == Tool.upload: Action {
+            label: "File…"; width: 69px; available: !Tools.working;
+            invoked => { Tools.browse(false); }
+        }
+        if Tools.page == Tool.upload || Tools.page == Tool.download: Action {
+            label: "Folder…"; width: 82px; available: !Tools.working;
+            invoked => { Tools.browse(true); }
+        }
+    }
+    if Tools.page == Tool.save-share: LineEdit {
+        height: 38px; enabled: !Tools.working;
+        placeholder-text: "Passcode, if required"; input-type: password;
+        text <=> Tools.password; accessible-label: "Share passcode";
+    }
+}
+
+export component DriveDialog inherits FocusScope {
+    enabled: Tools.shown;
+    visible: Tools.shown;
+    changed enabled => { if self.enabled && !Tools.form { self.focus(); } }
+    key-pressed(event) => {
+        if event.text == Key.Escape && Tools.allow-close {
+            if Tools.has-previous { Tools.go-back(); } else { Tools.close(); }
+            return accept;
+        }
+        return reject;
+    }
+    Rectangle {
+        background: #050810c7;
+        TouchArea { clicked => { if (Tools.allow-close) { Tools.close(); } } }
+        Rectangle {
+            x: (parent.width - self.width)/2; y: (parent.height - self.height)/2;
+            width: min(parent.width - 40px, Tools.listing ? 690px : 542px);
+            height: min(parent.height - 32px, Tools.listing ? 555px : content.preferred-height);
+            background: Theme.panel; border-color: Theme.edge; border-width: 1px; border-radius: 14px;
+            TouchArea {}
+            content := VerticalLayout {
+                padding: root.height < 570px ? 14px : 20px; spacing: root.height < 570px ? 8px : 13px;
+                HorizontalLayout {
+                    height: 34px; spacing: 8px;
+                    if Tools.has-previous: Action {
+                        width: 32px; icon: Icons.left; hint: "Back"; quiet: true; available: !Tools.working;
+                        invoked => { Tools.go-back(); }
+                    }
+                    Text {
+                        text: Tools.title; color: Theme.ink; font-size: 21px; font-weight: 700;
+                        horizontal-stretch: 1; overflow: elide; vertical-alignment: center;
+                    }
+                    Action {
+                        width: 34px; icon: Icons.clear; quiet: true; hint: Tools.is-transfer ? "Run in background" : "Close";
+                        available: Tools.allow-close; invoked => { Tools.close(); }
+                    }
+                }
+                if Tools.page == Tool.files: FileMenu {}
+                if Tools.listing: ToolList {}
+                if !Tools.listing && Tools.page != Tool.files && Tools.subject != "": Text {
+                    text: Tools.subject; color: Theme.muted; overflow: elide; height: 21px;
+                    Tooltip { text: @markdown("\{Tools.subject}"); }
+                }
+                if Tools.form && Tools.page != Tool.cloud: EntryFields {}
+                if Tools.page == Tool.cloud: VerticalLayout {
+                    spacing: 7px;
+                    HorizontalLayout {
+                        height: 32px;
+                        Text { text: "One link per line"; color: Theme.ink; vertical-alignment: center; horizontal-stretch: 1; }
+                        Action { width: 155px; label: "Add .torrent…"; icon: Icons.file; available: !Tools.working; invoked => { Tools.torrents(); } }
+                    }
+                    TextEdit {
+                        height: min(108px, root.height * 0.16); text <=> Tools.value; wrap: char-wrap;
+                        accessible-label: "Magnet and web links"; read-only: Tools.working;
+                        placeholder-text: "Paste Magnet or HTTP links, or drop a .torrent file";
+                        init => { self.focus(); }
+                    }
+                    if Tools.value != "": Text {
+                        text: Tools.batch-summary(Tools.value); color: Theme.accent; font-size: 13px;
+                        overflow: elide; height: 19px;
+                    }
+                }
+                if Tools.page == Tool.save-share: Action {
+                    height: 36px; label: "Browse and select files…"; icon: Icons.folder; available: !Tools.working && Tools.value != "";
+                    invoked => { Tools.open(Tool.shared-files); }
+                }
+                if Tools.destination-form || Tools.page == Tool.shared-files: HorizontalLayout {
+                    height: 36px; spacing: 10px;
+                    Glyph { icon: Icons.folder; solid: true; tint: Theme.folder; cross-axis-self-alignment: center; }
+                    Text {
+                        text: Tools.save-to; color: Theme.ink; horizontal-stretch: 1; overflow: elide; vertical-alignment: center;
+                        Tooltip { text: @markdown("\{Tools.save-to}"); }
+                    }
+                    if Tools.recent.length > 1: ComboBox {
+                        width: 174px; model: Tools.recent; accessible-label: "Recent destinations";
+                        enabled: !Tools.working;
+                        selected => { if self.current-index > 0 { Tools.recent-target(self.current-index - 1); } self.current-index = 0; }
+                    }
+                    Action { label: "Change…"; width: 106px; available: !Tools.working; invoked => { Tools.open(Tool.destination); } }
+                }
+                if Tools.page == Tool.share: HorizontalLayout {
+                    spacing: 10px; height: 38px;
+                    ComboBox {
+                        model: ["1 day", "7 days", "30 days", "No expiry"]; current-index <=> Tools.expiry;
+                        enabled: !Tools.working; accessible-label: "Share link expiry";
+                    }
+                    CheckBox { text: "Generate passcode"; checked <=> Tools.protect; enabled: !Tools.working; }
+                }
+                if Tools.page == Tool.result: VerticalLayout {
+                    spacing: 9px;
+                    result := TextEdit {
+                        height: 112px; text: Tools.note; read-only: true; wrap: char-wrap;
+                        accessible-label: "Share link and passcode";
+                    }
+                    Action {
+                        label: Tools.copied ? "Copied" : "Copy share details"; height: 36px;
+                        invoked => { result.select-all(); result.copy(); Tools.copied = true; }
+                    }
+                }
+                if Tools.note != "" && Tools.page != Tool.result: Text {
+                    text: Tools.note; color: Theme.muted; wrap: word-wrap; font-size: 13px;
+                }
+                if Tools.error != "": Text { text: Tools.error; color: #ffb6ae; wrap: word-wrap; font-size: 13px; }
+                if Tools.needs-access || Tools.page == Tool.account: Action {
+                    height: 37px; icon: Icons.account; available: !Tools.working;
+                    label: Tools.authorizing ? "Approve access in your browser…" : "Authorize file management and cloud downloads";
+                    invoked => { Tools.authorize(); }
+                }
+                if Tools.page != Tool.files: HorizontalLayout {
+                    height: 36px; spacing: 9px; alignment: end;
+                    if Tools.page == Tool.account: Action {
+                        width: 108px; label: "Sign out"; available: !Tools.working; invoked => { Tools.sign-out(); }
+                    }
+                    Action {
+                        width: 113px; available: Tools.allow-close;
+                        label: Tools.is-transfer ? "Hide" : Tools.action == "" ? "Done" : "Cancel";
+                        invoked => { Tools.close(); }
+                    }
+                    if Tools.action != "": Action {
+                        width: 168px; primary: true;
+                        label: Tools.working ? "Working…" : Tools.page == Tool.cloud && !Tools.batch-summary(Tools.value).starts-with("1 unique") ? "Add downloads" : Tools.action;
+                        available: !Tools.working && !Tools.needs-access && (!Tools.form || Tools.value != "") && !Tools.loading && (Tools.page != Tool.shared-files || Tools.pick-count > 0);
+                        invoked => { Tools.submit(); }
+                    }
+                }
+            }
+        }
+    }
+}

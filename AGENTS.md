@@ -1,12 +1,13 @@
 # Working on PikPak Rust
 
-PikPak Rust is an unofficial Ubuntu desktop client. The Rust binary uses Slint for the UI, GStreamer for media, and the official `pikpak` executable for account and drive operations.
+PikPak Rust is an unofficial desktop client for Ubuntu, macOS, and Windows. The Rust binary uses Slint for the UI, GStreamer for media, and the official `pikpak` executable for account and drive operations.
 
 ## Find the code
 
 | Change | Start here |
 | --- | --- |
-| Startup and forwarding links to the running window | [main.rs](src/main.rs), [instance.rs](src/instance.rs) |
+| Startup and forwarding links to the running window | [main.rs](src/main.rs), [instance.rs](src/instance.rs), [instance_windows.rs](src/instance_windows.rs) |
+| Private files and exclusive download publication | [platform.rs](src/platform.rs) |
 | CLI execution, sign-in, listings, and media URLs | [cloud.rs](src/cloud.rs) |
 | Drive operations, transfers, tasks, and shares | [operations.rs](src/operations.rs), [operations/extras.rs](src/operations/extras.rs) |
 | Local torrent parsing | [torrent.rs](src/torrent.rs) |
@@ -29,7 +30,7 @@ PikPak Rust is an unofficial Ubuntu desktop client. The Rust binary uses Slint f
 
 ## Build and verify
 
-Use the [Ubuntu prerequisites](README.md#quick-start). Check [Cargo.toml](Cargo.toml) for the Rust minimum and the matching `slint` and `slint-build` versions. Run commands from the repository root.
+See [platform prerequisites](README.md#quick-start). On Windows and macOS, building from source also requires the matching GStreamer development files. The workflow installs and verifies each SDK. Check [Cargo.toml](Cargo.toml) for the Rust minimum and the matching `slint` and `slint-build` versions. Run commands from the repository root.
 
 ```bash
 cargo fmt --all -- --check
@@ -47,6 +48,8 @@ cargo test --locked -- --include-ignored
 
 For UI changes, run `cargo run --locked` on a graphical desktop. Check the affected flow in both a wide and a narrow window. For an isolated session, set `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` to temporary absolute paths and `PIKPAK_MEDIA_CLI` to a test executable. The Bash fixture needs prepared responses.
 
-For packaging changes, build with `cargo build --release --locked` and run `bash package.sh` on Ubuntu amd64. [install.sh](install.sh) writes to the user's desktop and changes the default magnet handler. Use a disposable desktop profile when testing it.
+The [desktop workflow](.github/workflows/desktop.yml) tests native x86-64 and ARM64 binaries on Ubuntu, macOS, and Windows. Keep pull request jobs read-only. The `--check-runtime` flag checks GStreamer without opening a profile.
+
+For packaging changes, build with `cargo build --release --locked` and run `bash package.sh` on Ubuntu amd64 or arm64. [install.sh](install.sh) writes to the user's desktop and changes the default magnet handler. Use a disposable desktop profile when testing it.
 
 English is the default for user documentation. Keep [README.md](README.md) and [README.zh-Hant.md](README.zh-Hant.md) in sync. Update the [English guide](docs/guide.md) and [Traditional Chinese guide](docs/guide.zh-Hant.md) together. Keep UI labels as they appear in the app and check both language links after renaming a file or heading.

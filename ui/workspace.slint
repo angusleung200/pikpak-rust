@@ -746,7 +746,7 @@ export component Workspace inherits Window {
                 TouchArea {}
                 VerticalLayout {
                     padding: 18px; spacing: 14px;
-                    Text { text: root.signing-out ? "Sign out of PikPak?" : "PikPak Rust for Ubuntu"; color: Theme.ink; font-weight: 700; font-size: 18px; }
+                    Text { text: root.signing-out ? "Sign out of PikPak?" : "PikPak Rust"; color: Theme.ink; font-weight: 700; font-size: 18px; }
                     if root.signing-out: Text {
                         text: "Playback will stop and cached previews for this account will be cleared.";
                         wrap: word-wrap; color: Theme.muted; font-size: 14px;

@@ -3,7 +3,7 @@ use crate::cloud::{Cloud, https_url};
 use anyhow::ensure;
 use serde_json::Value;
 use std::io::{Read, Write};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub struct Choice {
@@ -191,7 +191,7 @@ pub(super) fn prepare(
         .send()?
         .error_for_status()?;
     let total = response.content_length();
-    let mut ffmpeg = Command::new("ffmpeg")
+    let mut ffmpeg = crate::platform::background_process("ffmpeg")
         .args([
             "-nostdin",
             "-loglevel",

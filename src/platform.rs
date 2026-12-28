@@ -4,16 +4,30 @@ use std::fs::{self, File};
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-pub fn directory() -> fs::DirBuilder {
-    let builder = fs::DirBuilder::new();
+pub fn background_process(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    let command = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+        let mut command = command;
+        command.creation_flags(CREATE_NO_WINDOW);
+        command
+    }
     #[cfg(unix)]
-    let builder = {
+    command
+}
+
+pub fn directory() -> fs::DirBuilder {
+    #[cfg(unix)]
+    {
         use std::os::unix::fs::DirBuilderExt;
-        let mut builder = builder;
+        let mut builder = fs::DirBuilder::new();
         builder.mode(0o700);
         builder
-    };
-    builder
+    }
+    #[cfg(windows)]
+    fs::DirBuilder::new()
 }
 
 pub fn private_output() -> fs::OpenOptions {

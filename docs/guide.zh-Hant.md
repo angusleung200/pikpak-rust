@@ -94,7 +94,7 @@ PikPak Rust 會追蹤你在程式中建立的任務。關閉程式後，狀態�
 
 ### 從瀏覽器開啟磁力連結
 
-[安裝腳本](../install.sh)會將 PikPak Rust 設為開啟磁力連結的預設程式。如果你安裝的是 Debian 套件，可自行設定。請以目前登入桌面的使用者執行以下指令。
+在 Ubuntu 上，[安裝腳本](../install.sh)會將 PikPak Rust 設為開啟磁力連結的預設程式。如果你安裝的是 Debian 套件，可自行設定。請以目前登入桌面的使用者執行以下指令。
 
 ```bash
 xdg-mime default io.github.PikPakMedia.Rust.desktop x-scheme-handler/magnet
@@ -120,7 +120,7 @@ xdg-mime default io.github.PikPakMedia.Rust.desktop x-scheme-handler/magnet
 
 PikPak Rust 透過 [PikPak 官方命令列工具](https://mypikpak.com/en-US/cli)存取雲端硬碟，並使用獨立的設定檔。即使已在終端機登入，也需要在應用程式內登入一次。
 
-程式會先檢查 `PIKPAK_MEDIA_CLI`，然後尋找 `~/.local/bin/pikpak`，最後在 `PATH` 中尋找 `pikpak`。如果執行檔在其他位置，請先關閉程式，再將範例中的路徑改為執行檔的絕對路徑。
+程式會先檢查 `PIKPAK_MEDIA_CLI`，然後查看預設安裝位置，最後在 `PATH` 中尋找 `pikpak`。Ubuntu 和 macOS 的預設位置是 `~/.local/bin/pikpak`，Windows 則是 `%USERPROFILE%\.pikpak\pikpak.exe`。如果執行檔在其他位置，請先關閉程式，再將範例中的路徑改為執行檔的絕對路徑。
 
 ```bash
 PIKPAK_MEDIA_CLI=/opt/pikpak/bin/pikpak ./target/release/pikpak-rust

@@ -100,7 +100,7 @@ impl Cloud {
                 "login".into(),
                 "--method=browser".into(),
                 "--force".into(),
-                "--label=PikPak Rust for Ubuntu".into(),
+                format!("--label={}", crate::cloud::CLIENT_LABEL),
                 "--scope=files:read,files:write,files:manage,cloud_download,share".into(),
             ],
             Duration::from_secs(360),

@@ -9,7 +9,7 @@ use std::path::Path;
 use std::ptr;
 use std::time::Duration;
 use windows_sys::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_NO_DATA, ERROR_PIPE_BUSY, INVALID_HANDLE_VALUE,
+    ERROR_ACCESS_DENIED, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_LISTENING, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_INBOUND, SECURITY_ANONYMOUS, SECURITY_SQOS_PRESENT,
@@ -58,7 +58,10 @@ impl Instance {
             }));
         }
         let error = io::Error::last_os_error();
-        if error.raw_os_error() != Some(ERROR_ACCESS_DENIED as i32) {
+        if !matches!(
+            error.raw_os_error().map(|e| e as u32),
+            Some(ERROR_ACCESS_DENIED | ERROR_PIPE_BUSY)
+        ) {
             return Err(error).context("Cannot create application inbox");
         }
 
@@ -90,7 +93,15 @@ impl Instance {
     pub fn receive(&mut self) -> Option<&str> {
         let handle = self.pipe.as_raw_handle();
         let message = match self.pipe.read(&mut self.bytes) {
-            Err(e) if e.raw_os_error() == Some(ERROR_NO_DATA as i32) => return None,
+            // Leave the listener armed when idle or waiting for an open client to write.
+            Err(e)
+                if matches!(
+                    e.raw_os_error().map(|n| n as u32),
+                    Some(ERROR_NO_DATA | ERROR_PIPE_LISTENING)
+                ) =>
+            {
+                return None;
+            }
             Ok(n) if n > 0 => Some(&self.bytes[..n]),
             _ => None,
         };

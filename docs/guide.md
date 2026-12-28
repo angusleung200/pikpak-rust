@@ -94,7 +94,7 @@ While the app is open, it checks the tasks you submitted through it. After a res
 
 ### Open magnet links from a browser
 
-The [user installer](../install.sh) sets PikPak Rust as your default magnet handler. If you installed the Debian package, you can set that default yourself. Run this command as your desktop user.
+On Ubuntu, the [user installer](../install.sh) sets PikPak Rust as your default magnet handler. If you installed the Debian package, you can set that default yourself. Run this command as your desktop user.
 
 ```bash
 xdg-mime default io.github.PikPakMedia.Rust.desktop x-scheme-handler/magnet
@@ -120,7 +120,7 @@ File selection applies to PikPak shares. The torrent form submits a magnet link 
 
 PikPak Rust uses the [official PikPak CLI](https://mypikpak.com/en-US/cli) with its own profile. Sign in through the app even if you already use the CLI in a terminal.
 
-The app checks `PIKPAK_MEDIA_CLI` first, then `~/.local/bin/pikpak`, then `pikpak` on your `PATH`. To use another location, close the app and replace the example path with the absolute path to your executable.
+The app checks `PIKPAK_MEDIA_CLI` first, then the default user installation, then `pikpak` on your `PATH`. The default is `~/.local/bin/pikpak` on Ubuntu and macOS, or `%USERPROFILE%\.pikpak\pikpak.exe` on Windows. To use another location, close the app and replace the example path with the absolute path to your executable.
 
 ```bash
 PIKPAK_MEDIA_CLI=/opt/pikpak/bin/pikpak ./target/release/pikpak-rust

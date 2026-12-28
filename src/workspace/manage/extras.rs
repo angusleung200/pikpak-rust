@@ -571,7 +571,9 @@ impl Controller {
                             .ready
                             .push_back((task, Some(watch.destination)));
                         self.library.changed();
-                        if std::env::var_os("PIKPAK_MEDIA_CLI").is_none() {
+                        if cfg!(target_os = "linux")
+                            && std::env::var_os("PIKPAK_MEDIA_CLI").is_none()
+                        {
                             std::thread::spawn(move || {
                                 let _ = std::process::Command::new("notify-send")
                                     .args([

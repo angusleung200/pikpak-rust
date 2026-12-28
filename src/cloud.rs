@@ -6,7 +6,7 @@ use std::cmp::Ordering;
 use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::thread;
 use std::time::{Duration, Instant};
 use wait_timeout::ChildExt;
@@ -168,6 +168,14 @@ pub struct Sources {
     pub resolution: String,
 }
 
+pub(crate) const CLIENT_LABEL: &str = if cfg!(target_os = "linux") {
+    "PikPak Rust for Ubuntu"
+} else if cfg!(windows) {
+    "PikPak Rust for Windows"
+} else {
+    "PikPak Rust for macOS"
+};
+
 #[derive(Clone)]
 pub struct Cloud {
     pub(crate) binary: OsString,
@@ -177,9 +185,11 @@ pub struct Cloud {
 impl Cloud {
     pub fn new(profile: PathBuf) -> Self {
         let binary = std::env::var_os("PIKPAK_MEDIA_CLI").unwrap_or_else(|| {
-            let local = home()
-                .join(".local/bin")
-                .join(format!("pikpak{}", std::env::consts::EXE_SUFFIX));
+            let local = if cfg!(windows) {
+                home().join(".pikpak/pikpak.exe")
+            } else {
+                home().join(".local/bin/pikpak")
+            };
             if local.is_file() {
                 local.into_os_string()
             } else {
@@ -208,7 +218,7 @@ impl Cloud {
         crate::platform::directory()
             .recursive(true)
             .create(&self.profile)?;
-        let mut command = Command::new(&self.binary);
+        let mut command = crate::platform::background_process(&self.binary);
         if format {
             command.args(["-F", "json"]);
         }
@@ -326,7 +336,7 @@ impl Cloud {
             "--method",
             "browser",
             "--label",
-            "PikPak Rust for Ubuntu",
+            CLIENT_LABEL,
             "--scope",
             "files:read",
         ];

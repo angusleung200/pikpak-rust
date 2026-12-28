@@ -13,7 +13,8 @@ for size in 16 32 128 256 512; do
     for scale in 1 2; do
         suffix=""
         if [[ $scale == 2 ]]; then suffix="@2x"; fi
-        sips -Z "$((size * scale))" assets/pikpak.png --out "$stage/AppIcon.iconset/icon_${size}x${size}${suffix}.png" >/dev/null
+        pixels=$((size * scale))
+        sips -z "$pixels" "$pixels" assets/pikpak.png --out "$stage/AppIcon.iconset/icon_${size}x${size}${suffix}.png" >/dev/null
     done
 done
 iconutil --convert icns "$stage/AppIcon.iconset" -o "$contents/Resources/AppIcon.icns"
@@ -33,6 +34,8 @@ PLIST
 plutil -lint "$contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
-"$contents/MacOS/pikpak-rust" --check-runtime
+env -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH "$contents/MacOS/pikpak-rust" --check-runtime
 ln -s /Applications "$stage/disk/Applications"
-hdiutil create -volname "PikPak Rust" -srcfolder "$stage/disk" -format UDZO -ov "dist/pikpak-rust-$version-macos-$arch.dmg"
+image="dist/pikpak-rust-$version-macos-$arch.dmg"
+hdiutil create -volname "PikPak Rust" -srcfolder "$stage/disk" -format UDZO -ov "$image"
+hdiutil verify "$image"

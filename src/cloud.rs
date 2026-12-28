@@ -5,7 +5,6 @@ use serde_json::Value;
 use std::cmp::Ordering;
 use std::ffi::OsString;
 use std::io::Read;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
@@ -178,7 +177,9 @@ pub struct Cloud {
 impl Cloud {
     pub fn new(profile: PathBuf) -> Self {
         let binary = std::env::var_os("PIKPAK_MEDIA_CLI").unwrap_or_else(|| {
-            let local = home().join(".local/bin/pikpak");
+            let local = home()
+                .join(".local/bin")
+                .join(format!("pikpak{}", std::env::consts::EXE_SUFFIX));
             if local.is_file() {
                 local.into_os_string()
             } else {
@@ -204,9 +205,8 @@ impl Cloud {
         format: bool,
         cancelled: Option<&dyn Fn() -> bool>,
     ) -> Result<Vec<u8>> {
-        std::fs::DirBuilder::new()
+        crate::platform::directory()
             .recursive(true)
-            .mode(0o700)
             .create(&self.profile)?;
         let mut command = Command::new(&self.binary);
         if format {
@@ -477,9 +477,7 @@ fn collect(mut stream: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>
 }
 
 pub fn home() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
+    std::env::home_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 
 pub fn xdg(variable: &str, default: &str) -> PathBuf {
@@ -646,6 +644,7 @@ pub(crate) fn file_kind(mime: &str, name: &str) -> Kind {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn obsolete_preview_can_interrupt_an_in_flight_cli_wait() {
         let cloud = Cloud {

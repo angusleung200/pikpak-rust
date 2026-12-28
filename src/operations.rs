@@ -4,14 +4,10 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use reqwest::Url;
 use serde_json::Value;
 use std::collections::HashSet;
-use std::ffi::CString;
 use std::fmt;
-use std::fs::{self, File, OpenOptions};
+use std::fs;
 use std::io;
-use std::os::fd::AsRawFd;
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -296,9 +292,8 @@ impl Cloud {
                 );
                 reject_upload_links(&path, 0)?;
                 let checkpoint = self.profile.join("upload-checkpoints");
-                fs::DirBuilder::new()
+                crate::platform::directory()
                     .recursive(true)
-                    .mode(0o700)
                     .create(&checkpoint)?;
                 let args = vec![
                     "upload".into(),
@@ -342,16 +337,16 @@ impl Cloud {
     fn download_tree(&self, item: Entry, directory: PathBuf) -> Result<String> {
         identifier(&item.id)?;
         local_name(&item.name)?;
-        let destination = open_directory(&directory)?;
-        let destination_path = descriptor_path(&destination);
-        let stage = Staging::create(&destination_path)?;
+        let destination = crate::platform::Destination::open(&directory)?;
+        let destination_path = destination.path();
+        let stage = Staging::create(destination_path)?;
         let output = stage.path.join("content");
         let mut seen = HashSet::new();
         let mut count = 0usize;
         self.download_entry(&item, &output, &mut seen, &mut count, 0)?;
         let name = publish(
             &output,
-            &destination_path,
+            destination_path,
             &item.name,
             item.kind == Kind::Folder,
         )?;
@@ -409,7 +404,7 @@ impl Cloud {
             publish(&downloaded, parent, name, false)?;
             return Ok(());
         }
-        fs::DirBuilder::new().mode(0o700).create(output)?;
+        crate::platform::directory().create(output)?;
         let mut cursor = String::new();
         let mut cursors = HashSet::new();
         loop {
@@ -450,6 +445,8 @@ fn cloud_name(name: &str) -> Result<()> {
 
 fn local_name(name: &str) -> Result<()> {
     cloud_name(name)?;
+    #[cfg(windows)]
+    crate::platform::validate_filename(name)?;
     ensure!(
         name != "." && name != ".." && !name.contains(['/', '\\']),
         "A cloud item has a name that cannot be downloaded safely."
@@ -688,7 +685,7 @@ fn reject_upload_links(path: &Path, depth: usize) -> Result<()> {
     ensure!(depth <= 128, "The upload folder is too deeply nested.");
     let metadata = fs::symlink_metadata(path)?;
     ensure!(
-        metadata.is_file() || metadata.is_dir(),
+        !crate::platform::is_link(&metadata) && (metadata.is_file() || metadata.is_dir()),
         "Uploads cannot contain symbolic links or special files."
     );
     if metadata.is_dir() {
@@ -697,39 +694,6 @@ fn reject_upload_links(path: &Path, depth: usize) -> Result<()> {
         }
     }
     Ok(())
-}
-
-// Linux O_DIRECTORY and O_NOFOLLOW pin each component without following links.
-fn open_directory(path: &Path) -> Result<File> {
-    let absolute = if path.is_absolute() {
-        path.to_owned()
-    } else {
-        std::env::current_dir()?.join(path)
-    };
-    let mut directory = File::open("/")?;
-    for component in absolute.components() {
-        match component {
-            Component::RootDir | Component::CurDir => {}
-            Component::Normal(name) => {
-                directory = OpenOptions::new()
-                    .read(true)
-                    .custom_flags(0o200000 | 0o400000)
-                    .open(descriptor_path(&directory).join(name))
-                    .context("Choose an existing download folder without symbolic links")?;
-            }
-            _ => bail!("Choose a download folder without parent-directory components."),
-        }
-    }
-    Ok(directory)
-}
-
-fn descriptor_path(directory: &File) -> PathBuf {
-    // The parent process retains this descriptor while the CLI writes staged files.
-    PathBuf::from(format!(
-        "/proc/{}/fd/{}",
-        std::process::id(),
-        directory.as_raw_fd()
-    ))
 }
 
 struct Staging {
@@ -746,7 +710,7 @@ impl Staging {
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ));
-            match fs::DirBuilder::new().mode(0o700).create(&path) {
+            match crate::platform::directory().create(&path) {
                 Ok(()) => return Ok(Self { path }),
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(error.into()),
@@ -789,36 +753,23 @@ fn unused_child(parent: &Path, name: &str, folder: bool) -> Result<PathBuf> {
     bail!("Too many items have the same name.")
 }
 
-// RENAME_NOREPLACE publishes a complete file or directory atomically on Ubuntu.
 fn publish(source: &Path, parent: &Path, name: &str, folder: bool) -> Result<String> {
-    unsafe extern "C" {
-        fn renameat2(
-            old_dir: i32,
-            old: *const std::ffi::c_char,
-            new_dir: i32,
-            new: *const std::ffi::c_char,
-            flags: u32,
-        ) -> i32;
-    }
-    let source = CString::new(source.as_os_str().as_bytes())?;
     for index in 0..10_000 {
         let name = numbered_name(name, index, folder);
-        let target = CString::new(parent.join(&name).as_os_str().as_bytes())?;
-        // Both C strings live through the call. AT_FDCWD=-100, RENAME_NOREPLACE=1.
-        let result = unsafe { renameat2(-100, source.as_ptr(), -100, target.as_ptr(), 1) };
-        if result == 0 {
-            return Ok(name);
-        }
-        let error = io::Error::last_os_error();
-        if error.kind() != io::ErrorKind::AlreadyExists {
-            return Err(error)
-                .context("Could not finish the download without replacing existing data");
+        match crate::platform::rename_exclusive(source, &parent.join(&name)) {
+            Ok(()) => return Ok(name),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(error)
+                    .context("Could not finish the download without replacing existing data");
+            }
         }
     }
     bail!("Too many existing downloads have the same name.")
 }
 
-#[cfg(test)]
+// These tests drive the Linux Bash fixture, which uses flock and Unix paths.
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use serde_json::json;

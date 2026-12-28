@@ -2,7 +2,6 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Filters {
@@ -122,13 +121,9 @@ impl Library {
         let path = self
             .path
             .with_extension(format!("{}.tmp", std::process::id()));
-        let mut out = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&path)?;
+        let mut out = crate::platform::private_output().open(&path)?;
         out.write_all(&serde_json::to_vec(self)?)?;
+        drop(out);
         std::fs::rename(path, &self.path)?;
         Ok(())
     }

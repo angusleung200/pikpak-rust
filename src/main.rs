@@ -1,7 +1,11 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod cloud;
+#[cfg_attr(windows, path = "instance_windows.rs")]
 mod instance;
 mod media;
 mod operations;
+mod platform;
 mod thumbnails;
 mod torrent;
 mod workspace;
@@ -11,6 +15,24 @@ use gio::prelude::TlsBackendExt;
 slint::include_modules!();
 
 fn main() -> anyhow::Result<()> {
+    // CI exercises native linking and plugin discovery without opening a window
+    // or touching a real account.
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-runtime")) {
+        gstreamer::init()?;
+        for element in [
+            "playbin3",
+            "appsrc",
+            "appsink",
+            "videoconvert",
+            "videoscale",
+        ] {
+            anyhow::ensure!(
+                gstreamer::ElementFactory::find(element).is_some(),
+                "Missing GStreamer element {element}"
+            );
+        }
+        return Ok(());
+    }
     let profile = cloud::xdg("XDG_CONFIG_HOME", ".config").join("pikpak-media-rust");
     let argument = std::env::args_os().nth(1);
     let launch = argument

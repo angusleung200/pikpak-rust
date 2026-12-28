@@ -4,9 +4,15 @@ set -euo pipefail
 project_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 binary=${1:-"$project_dir/target/release/pikpak-rust"}
 version=$(awk -F'"' '/^version = / { print $2; exit }' "$project_dir/Cargo.toml")
-destination=${2:-"$project_dir/target/pikpak-rust_${version}_amd64.deb"}
-if [[ ! -x "$binary" ]] || [[ $(dpkg --print-architecture) != amd64 ]]; then
-    printf '%s\n' 'Build the Rust binary on Ubuntu amd64 before packaging.' >&2
+architecture=$(dpkg --print-architecture)
+destination=${2:-"$project_dir/target/pikpak-rust_${version}_${architecture}.deb"}
+case "$architecture" in
+    amd64) machine="Advanced Micro Devices X86-64" ;;
+    arm64) machine="AArch64" ;;
+    *) printf 'Unsupported Debian architecture: %s\n' "$architecture" >&2; exit 1 ;;
+esac
+if [[ ! -x "$binary" ]] || ! LC_ALL=C readelf -h "$binary" | grep -F "$machine" >/dev/null; then
+    printf '%s\n' 'Build the native Rust binary for this Ubuntu host before packaging.' >&2
     exit 1
 fi
 
@@ -35,7 +41,7 @@ Conflicts: pikpak-media-rust
 Version: $version
 Section: video
 Priority: optional
-Architecture: amd64
+Architecture: $architecture
 Maintainer: PikPak Rust for Ubuntu contributors
 Depends: libc6, libgcc-s1, libfontconfig1, libglib2.0-0t64, libwayland-client0, libxkbcommon0, libgstreamer1.0-0, libgstreamer-plugins-base1.0-0, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav, glib-networking, ca-certificates, ffmpeg, libnotify-bin
 Recommends: xdg-desktop-portal | zenity

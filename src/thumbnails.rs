@@ -11,7 +11,6 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::io::{Cursor, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{
     Arc, Condvar, Mutex, Weak,
@@ -429,9 +428,8 @@ impl DiskCache {
         );
         let path = self.path(key);
         let directory = path.parent().context("Missing thumbnail directory")?;
-        fs::DirBuilder::new()
+        crate::platform::directory()
             .recursive(true)
-            .mode(0o700)
             .create(directory)?;
         let index = match accounts.entry(key.account.clone()) {
             std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
@@ -441,12 +439,7 @@ impl DiskCache {
         };
         let temp = path.with_extension(format!("{}.part", std::process::id()));
         let result = (|| -> Result<()> {
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .mode(0o600)
-                .open(&temp)?;
+            let mut file = crate::platform::private_output().open(&temp)?;
             file.write_all(encoded.get_ref())?;
             drop(file);
             fs::rename(&temp, &path)?;

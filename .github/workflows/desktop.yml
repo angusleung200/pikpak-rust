@@ -1,0 +1,111 @@
+name: Desktop builds
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.platform }} / ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: Linux,   arch: x86_64, runner: ubuntu-24.04,     target: x86_64-unknown-linux-gnu }
+          - { platform: Linux,   arch: arm64,  runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          - { platform: macOS,   arch: x86_64, runner: macos-15-intel,   target: x86_64-apple-darwin }
+          - { platform: macOS,   arch: arm64,  runner: macos-15,         target: aarch64-apple-darwin }
+          - { platform: Windows, arch: x86_64, runner: windows-2025,     target: x86_64-pc-windows-msvc }
+          - { platform: Windows, arch: arm64,  runner: windows-11-arm,   target: aarch64-pc-windows-msvc }
+
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: '2'
+      RUSTUP_TOOLCHAIN: stable-${{ matrix.target }}
+      ARCH: ${{ matrix.arch }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select native Rust toolchain
+        run: rustup toolchain install stable-${{ matrix.target }} --profile minimal --no-self-update
+
+      - name: Cache Rust dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            target/release/build
+            target/release/.fingerprint
+            target/release/deps
+          key: desktop-v1-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
+
+      - name: Install Ubuntu build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config desktop-file-utils \
+            libglib2.0-dev libfontconfig-dev libxkbcommon-dev libgstreamer1.0-dev \
+            libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+
+      - name: Install the universal macOS GStreamer SDK
+        if: runner.os == 'macOS'
+        run: bash .github/scripts/install-gstreamer-macos.sh
+
+      - name: Install the native Windows GStreamer SDK
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./.github/scripts/install-gstreamer-windows.ps1
+
+      - name: Build the desktop client
+        run: cargo build --release --locked
+
+      - name: Run offline tests
+        run: cargo test --release --locked
+
+      - name: Check and package the Ubuntu binary
+        if: runner.os == 'Linux'
+        run: |
+          target/release/pikpak-rust --check-runtime
+          bash package.sh
+          mkdir -p dist
+          mv target/pikpak-rust_*.deb dist/
+          dpkg-deb --info dist/*.deb
+
+      - name: Create the macOS application and disk image
+        if: runner.os == 'macOS'
+        run: bash .github/scripts/package-macos.sh "$ARCH"
+
+      - name: Check and package the Windows executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $check = Start-Process -FilePath 'target\release\pikpak-rust.exe' -ArgumentList '--check-runtime' -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw "Runtime check failed: $($check.ExitCode)" }
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          New-Item -ItemType Directory -Path dist | Out-Null
+          Compress-Archive -Path 'target\release\pikpak-rust.exe', 'README.md', 'README.zh-Hant.md' -DestinationPath "dist/pikpak-rust-$version-windows-$env:ARCH.zip"
+
+      - name: Upload the native package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/*
+          archive: false
+          if-no-files-found: error
+          retention-days: 14

@@ -179,8 +179,11 @@ pub(super) fn prepare(
     updates: &mpsc::Sender<Checked>,
 ) -> Result<(tempfile::TempDir, Url)> {
     let dir = tempfile::TempDir::new()?;
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700))?;
+    }
     let output = dir.path().join("quality.mkv");
     let mut response = crate::thumbnails::https_client()?
         .get(url)

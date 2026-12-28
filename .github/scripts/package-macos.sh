@@ -8,6 +8,7 @@ app="$stage/disk/PikPak Rust.app"
 contents="$app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources" "$stage/AppIcon.iconset" dist
 install -m 755 target/release/pikpak-rust "$contents/MacOS/pikpak-rust"
+install -m 644 LICENSE "$contents/Resources/LICENSE"
 lipo "$contents/MacOS/pikpak-rust" -verify_arch "$arch"
 for size in 16 32 128 256 512; do
     for scale in 1 2; do

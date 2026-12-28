@@ -19,6 +19,7 @@ fi
 stage=$(mktemp -d)
 trap 'find "$stage" -depth -delete' EXIT
 install -Dm755 "$binary" "$stage/usr/bin/pikpak-rust"
+install -Dm644 "$project_dir/LICENSE" "$stage/usr/share/doc/pikpak-rust/copyright"
 install -Dm644 "$project_dir/assets/pikpak.png" "$stage/usr/share/icons/hicolor/256x256/apps/io.github.PikPakMedia.Rust.png"
 install -d "$stage/usr/share/applications" "$stage/DEBIAN" "$(dirname -- "$destination")"
 cat > "$stage/usr/share/applications/io.github.PikPakMedia.Rust.desktop" <<'EOF'

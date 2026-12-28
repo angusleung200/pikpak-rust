@@ -99,3 +99,7 @@ cargo test --locked
 [開發指南](AGENTS.md)列出原始碼位置和媒體整合測試的執行方式。
 
 如果 PikPak Rust 對你有幫助，歡迎在 GitHub 上給這個專案一顆星。
+
+## 授權條款
+
+PikPak Rust 的原創程式碼採用 [MIT 授權條款](LICENSE)。第三方套件、[PikPak 圖示及截圖中的相片](docs/guide.zh-Hant.md#致謝)仍受各自的授權條款規範。

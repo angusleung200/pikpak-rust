@@ -14,6 +14,7 @@ fi
 
 install -Dm755 "$binary" "$app_dir/pikpak-rust"
 install -Dm755 "$project_dir/launch.sh" "$app_dir/launch.sh"
+install -Dm644 "$project_dir/LICENSE" "$app_dir/LICENSE"
 install -d "$desktop_dir"
 
 install -Dm644 "$project_dir/assets/pikpak.png" "$data_dir/icons/hicolor/256x256/apps/io.github.PikPakMedia.Rust.png"

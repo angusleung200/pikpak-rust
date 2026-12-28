@@ -3,6 +3,10 @@ name = "pikpak-rust"
 version = "0.8.1"
 edition = "2024"
 rust-version = "1.95"
+license = "MIT"
+description = "Unofficial PikPak desktop client for browsing cloud files, streaming media, and managing downloads"
+repository = "https://github.com/angusleung200/pikpak-rust"
+keywords = ["pikpak", "cloud-storage", "media-player", "gstreamer", "slint"]
 build = "build.rs"
 
 [dependencies]

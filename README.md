@@ -99,3 +99,7 @@ cargo test --locked
 See the [repository guide](AGENTS.md) for the source layout and media integration tests.
 
 If PikPak Rust is useful to you, consider starring the repository on GitHub.
+
+## License
+
+The [MIT License](LICENSE) covers the original PikPak Rust source code. Third-party dependencies, the [PikPak icon and the photos in the screenshot](docs/guide.md#credits) retain their own terms.

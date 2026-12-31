@@ -2,7 +2,8 @@
 # Test double for the external PikPak CLI. The Rust test supplies the JSON replies.
 set -euo pipefail
 root=${PIKPAK_DIR%/*}
-[[ $PIKPAK_NO_LOG == 1 && ! -v PIKPAK_TOKEN && ! -v PIKPAK_CREDENTIALS && ! -v PIKPAK_PAT_PATH ]]
+# Bash 3.2 on macOS has no [[ -v ]]. Even an empty credential must be absent.
+[[ $PIKPAK_NO_LOG == 1 && -z ${PIKPAK_TOKEN+x} && -z ${PIKPAK_CREDENTIALS+x} && -z ${PIKPAK_PAT_PATH+x} ]]
 if [[ $1 == -F && $2 == json ]]; then
     shift 2
 fi

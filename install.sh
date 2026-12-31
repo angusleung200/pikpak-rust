@@ -20,6 +20,7 @@ install -m755 "$project_dir/launch.sh" "$stage/launch.sh"
 args=(linux --binary "$stage/pikpak-rust" --dest "$stage/runtime")
 if [[ -n ${PIKPAK_GST_PREFIX:-} ]]; then args+=(--sdk "$PIKPAK_GST_PREFIX"); fi
 LC_ALL=C python3 "$project_dir/packaging/bundle.py" "${args[@]}"
+python3 "$project_dir/packaging/pikpak_cli.py" linux "$(uname -m)" "$stage"
 XDG_CACHE_HOME="$stage/check" "$stage/launch.sh" --check-bundle
 if [[ -e "$app_dir/runtime" ]]; then
     if [[ ! -f "$app_dir/runtime/gstreamer.manifest" || -L "$app_dir/runtime" ]]; then

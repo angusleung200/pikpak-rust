@@ -27,6 +27,7 @@ ln -s ../lib/pikpak-rust/launch.sh "$stage/usr/bin/pikpak-rust"
 args=(linux --binary "$app/pikpak-rust" --dest "$app/runtime" --depends "$stage/depends")
 if [[ -n ${PIKPAK_GST_PREFIX:-} ]]; then args+=(--sdk "$PIKPAK_GST_PREFIX"); fi
 LC_ALL=C python3 "$project_dir/packaging/bundle.py" "${args[@]}"
+python3 "$project_dir/packaging/pikpak_cli.py" linux "$architecture" "$app"
 depends=$(<"$stage/depends")
 unlink "$stage/depends"
 # Check the installed layout with an empty cache and no developer library paths.
@@ -64,7 +65,7 @@ Depends: $depends, libwayland-client0, libxkbcommon0, libsoup-3.0-0, glib-networ
 Recommends: xdg-desktop-portal | zenity
 Description: Unofficial native PikPak client for Ubuntu
  Manage files, cloud downloads, shares and the recycle bin. Preview and play
- media in the desktop window. Requires the official PikPak CLI for account access.
+ media in the desktop window. Includes the official PikPak CLI for account access.
 EOF
 desktop-file-validate "$stage/usr/share/applications/io.github.PikPakMedia.Rust.desktop"
 dpkg-deb --root-owner-group --build "$stage" "$destination"

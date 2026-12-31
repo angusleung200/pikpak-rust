@@ -1,5 +1,6 @@
 """Offline checks for packaging logic shared by the native build jobs."""
 
+import hashlib
 import importlib.util
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,6 +13,50 @@ spec = importlib.util.spec_from_file_location(
 )
 bundle = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bundle)
+
+cli_spec = importlib.util.spec_from_file_location(
+    "pikpak_cli", Path(__file__).resolve().parents[1] / "packaging/pikpak_cli.py"
+)
+cli = importlib.util.module_from_spec(cli_spec)
+cli_spec.loader.exec_module(cli)
+
+
+class CliTests(unittest.TestCase):
+    def test_each_target_uses_its_own_pinned_binary_and_private_layout(self):
+        assets = set()
+        for system, vendor, destination, notices in [
+            ("linux", "linux", "runtime/bin/pikpak", "runtime/licenses"),
+            ("windows", "windows", "runtime/bin/pikpak.exe", "runtime/licenses"),
+            ("macos", "darwin", "Helpers/pikpak", "Resources"),
+        ]:
+            for arch, suffix in [("x86_64", "amd64"), ("arm64", "arm64")]:
+                name = f"pikpak_{vendor}_{suffix}" + (".exe" if system == "windows" else "")
+                self.assertRegex(cli.LOCK["sha256"][name], "^[0-9a-f]{64}$")
+                assets.add(name)
+                with self.subTest(name=name), TemporaryDirectory() as temp:
+                    root = Path(temp) / "PikPak Rust"
+                    data = name.encode()
+                    (Path(temp) / name).write_bytes(data)
+                    with patch.dict(cli.LOCK["sha256"], {name: hashlib.sha256(data).hexdigest()}):
+                        exe = cli.stage(system, arch, root, temp)
+                    self.assertEqual(exe, root / destination)
+                    self.assertEqual(exe.read_bytes(), data)
+                    self.assertIn(name, (root / notices / "PIKPAK-CLI.txt").read_text())
+        self.assertEqual(assets, set(cli.LOCK["sha256"]))
+        self.assertEqual(cli.asset_name("linux", "amd64"), "pikpak_linux_amd64")
+        self.assertEqual(cli.asset_name("linux", "aarch64"), "pikpak_linux_arm64")
+
+    def test_bad_download_does_not_replace_a_working_cli(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            exe = root / "runtime/bin/pikpak"
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(b"previous")
+            (root / "pikpak_linux_amd64").write_bytes(b"truncated")
+            with self.assertRaisesRegex(RuntimeError, "SHA-256 mismatch"):
+                cli.stage("linux", "amd64", root, temp)
+            self.assertEqual(exe.read_bytes(), b"previous")
+            self.assertEqual(list(exe.parent.iterdir()), [exe])
 
 
 class BundleTests(unittest.TestCase):

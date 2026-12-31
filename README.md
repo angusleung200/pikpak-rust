@@ -33,7 +33,7 @@
 
 ## Quick start
 
-You need a PikPak account and the [official PikPak CLI](https://mypikpak.com/en-US/cli). PikPak Rust checks for the CLI when it starts. The desktop packages include GStreamer for playback.
+**You only need a PikPak account and a browser to sign in.** Starting with v0.14.0, the Windows, macOS, and Ubuntu packages include the [official PikPak CLI](https://mypikpak.com/en-US/cli) and GStreamer. You can use PikPak Rust without installing the official desktop app or running any terminal commands.
 
 ### Download a package
 
@@ -51,7 +51,7 @@ For another version or its `SHA256SUMS` file, open [GitHub Releases](https://git
 
 ### First launch
 
-If you see **Set up the PikPak CLI**, choose **Download CLI**. Install the official tool and select **Check again**. If you installed it elsewhere, use **Choose executable…** to select `pikpak` or `pikpak.exe`.
+Open **PikPak Rust**. On Windows, run `pikpak-rust.exe` from the extracted folder.
 
 1. Choose **Sign in with PikPak**. Approve read access in your browser.
 2. In **My Drive**, click the play button on a video thumbnail. The player opens beside your files.
@@ -79,16 +79,18 @@ PikPak Rust checks for a new release on startup at most once a day. Open **About
 
 If you installed the DEB, skip to [first launch](#first-launch).
 
+Running a Cargo build directly still requires a [separate CLI](https://mypikpak.com/en-US/cli). The packaging scripts fetch and verify the CLI. See [packaging instructions](AGENTS.md#desktop-packages) for offline builds.
+
 Install [Rust 1.95 or newer](https://rustup.rs/).
 
 Clone the repository or download its source. Run the following commands in the project root.
 
 ```bash
 sudo apt update
-sudo apt install build-essential pkg-config python3 dpkg-dev libglib2.0-dev libfontconfig-dev \
+sudo apt install curl ca-certificates build-essential pkg-config python3 dpkg-dev libglib2.0-dev libfontconfig-dev \
 	libxkbcommon-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
 	gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
-	gstreamer1.0-libav gstreamer1.0-alsa libsoup-3.0-0 glib-networking ca-certificates ffmpeg libnotify-bin \
+	gstreamer1.0-libav gstreamer1.0-alsa libsoup-3.0-0 glib-networking ffmpeg libnotify-bin \
 	desktop-file-utils xdg-utils
 cargo build --release --locked
 ./target/release/pikpak-rust
@@ -104,7 +106,7 @@ bash install.sh
 
 To build a Debian package on Ubuntu amd64 or arm64, run `bash package.sh` after the release build. The script writes a `.deb` to `target/`. After installing the package, you can [set the default magnet handler](docs/guide.md#open-magnet-links-from-a-browser) yourself.
 
-After installing the Ubuntu package, run `pikpak-rust --check-bundle` to verify the playback components without signing in.
+After installing the Ubuntu package, run `pikpak-rust --check-bundle` to check the bundled CLI and playback components without signing in.
 
 ## Contributing
 

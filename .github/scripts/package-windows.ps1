@@ -11,6 +11,8 @@ try {
     Copy-Item 'LICENSE', 'README.md', 'README.zh-Hant.md', 'README.zh-Hans.md' $stage
     python packaging/bundle.py windows --arch $env:ARCH --sdk 'C:\gst-sdk' --dest "$stage\runtime" --binary $exe
     if ($LASTEXITCODE -ne 0) { throw 'Failed to stage GStreamer' }
+    python packaging/pikpak_cli.py windows $env:ARCH "$stage"
+    if ($LASTEXITCODE -ne 0) { throw 'Failed to stage the official PikPak CLI' }
 
     # Check the files as extracted by a user without the development SDK.
     [System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $archive)

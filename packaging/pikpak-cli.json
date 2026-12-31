@@ -1,0 +1,11 @@
+{
+  "version": "0.8.2",
+  "sha256": {
+    "pikpak_darwin_amd64": "f7f4006d595cacbaddd529e0b8ede4e4810049efa6b9f327ec265bfdafd58a89",
+    "pikpak_darwin_arm64": "16dc2b36c68a09756051d148a632b56266ecc8f75986f87b2a18de27d6972197",
+    "pikpak_linux_amd64": "be4f141a96349a2e37f0711b53ffb1a574765fc0ab39268d35378f8a85ed9dde",
+    "pikpak_linux_arm64": "3a0780c40f95caca8b3ba331ca197c11b142059d1f73686d5f7c20eac13c36b2",
+    "pikpak_windows_amd64.exe": "22dcf7533c0cb65ae96afab4e8bba5cde605f61d5385f182d7cf70b0964335c9",
+    "pikpak_windows_arm64.exe": "1c2f4f85cd557ef1fa6cc16cad7d6fc29a10e86f51f88b7153f3da15f56aca87"
+  }
+}

@@ -210,25 +210,63 @@ type TransferMonitor<'a> = (
 
 impl Cloud {
     pub fn new(profile: PathBuf, selected: Option<&Path>) -> Self {
-        let binary = std::env::var_os("PIKPAK_MEDIA_CLI")
-            .or_else(|| {
-                selected
-                    .filter(|path| path.is_absolute())
-                    .map(OsString::from)
-            })
-            .unwrap_or_else(|| {
-                let local = if cfg!(windows) {
-                    home().join(".pikpak/pikpak.exe")
-                } else {
-                    home().join(".local/bin/pikpak")
-                };
-                if local.is_file() {
-                    local.into_os_string()
-                } else {
-                    "pikpak".into()
-                }
-            });
+        let binary = Self::resolve_binary(
+            std::env::var_os("PIKPAK_MEDIA_CLI"),
+            selected,
+            crate::runtime::Bundle::cli_path().as_deref(),
+            &home(),
+        );
         Self { binary, profile }
+    }
+
+    fn resolve_binary(
+        override_path: Option<OsString>,
+        selected: Option<&Path>,
+        bundled: Option<&Path>,
+        home: &Path,
+    ) -> OsString {
+        if let Some(path) = override_path {
+            return path;
+        }
+        let local = home.join(if cfg!(windows) {
+            ".pikpak/pikpak.exe"
+        } else {
+            ".local/bin/pikpak"
+        });
+        [selected, bundled, Some(&local)]
+            .into_iter()
+            .flatten()
+            .find(|path| path.is_absolute() && path.is_file())
+            .map(OsString::from)
+            .unwrap_or_else(|| "pikpak".into())
+    }
+
+    // A working system installation must not conceal a broken package.
+    pub(crate) fn check_bundled_cli(path: &Path) -> Result<()> {
+        anyhow::ensure!(
+            path.is_absolute() && path.is_file() && !path.is_symlink(),
+            "Missing bundled PikPak CLI. Reinstall the complete package."
+        );
+        let temp = tempfile::tempdir()?;
+        let cli = Self {
+            binary: path.into(),
+            profile: temp.path().join("profile"),
+        };
+        let lock: Value = serde_json::from_str(include_str!("../packaging/pikpak-cli.json"))?;
+        let expected = lock["version"]
+            .as_str()
+            .context("Missing pinned CLI version")?;
+        let version = cli.execute(&["version".into()], Duration::from_secs(10), false)?;
+        anyhow::ensure!(
+            std::str::from_utf8(&version)?.trim() == format!("pikpak version v{expected}"),
+            "Unexpected bundled PikPak CLI version"
+        );
+        let status: Value = cli.json(vec!["auth".into(), "status".into()])?;
+        anyhow::ensure!(
+            status["logged_in"] == false,
+            "The bundled PikPak CLI did not return a signed-out status in an empty profile"
+        );
+        Ok(())
     }
 
     pub(crate) fn execute(
@@ -836,6 +874,38 @@ pub(crate) fn file_kind(mime: &str, name: &str) -> Kind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_lookup_prefers_explicit_choices_then_the_private_copy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let local = home.join(if cfg!(windows) {
+            ".pikpak/pikpak.exe"
+        } else {
+            ".local/bin/pikpak"
+        });
+        let bundled = home.join("PikPak Rust/private CLI");
+        let selected = home.join("custom CLI");
+        let lookup =
+            |override_path, path| Cloud::resolve_binary(override_path, path, Some(&bundled), home);
+        assert_eq!(lookup(None, None), "pikpak");
+        for file in [&local, &bundled, &selected] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, b"fixture").unwrap();
+            let path = (file == &selected).then_some(selected.as_path());
+            assert_eq!(lookup(None, path), file.as_os_str());
+        }
+        assert_eq!(lookup(None, Some(Path::new("relative"))), bundled);
+        assert_eq!(lookup(Some("override".into()), Some(&selected)), "override");
+        std::fs::remove_file(&selected).unwrap();
+        assert_eq!(lookup(None, Some(&selected)), bundled);
+    }
+
+    #[test]
+    fn bundle_check_cannot_fall_back_to_an_external_cli() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(Cloud::check_bundled_cli(&tmp.path().join("missing")).is_err());
+    }
 
     #[cfg(unix)]
     #[test]

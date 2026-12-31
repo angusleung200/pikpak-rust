@@ -202,7 +202,7 @@ xdg-mime default io.github.PikPakMedia.Rust.desktop x-scheme-handler/magnet
 
 ## 内置播放组件
 
-由 0.12.2 起，安装包附带独立的 GStreamer 库、播放插件和插件扫描器。更新 PikPak Rust 安装包即可更新这些组件。Windows 请完整解压缩 ZIP，macOS 请复制整个应用程序。Ubuntu 的包管理器会处理其余系统依赖项。
+由 0.12.2 起，安装包附带独立的 GStreamer 库、播放插件和插件扫描器。更新 PikPak Rust 安装包即可更新这些组件。Windows 请完整解压缩 ZIP，macOS 请复制整个应用程序。Ubuntu 的包管理器会处理其余系统依赖项。 从 v0.14.0 起，`--check-bundle` 还会核对内置命令行工具的版本，并使用空白的临时配置文件检查登录状态。
 
 如无法播放，先确认已完整安装符合处理器架构的安装包。运行下列其中一个检查，不会登录账号或打开私人文件。成功时结束代码为 0。
 
@@ -216,13 +216,13 @@ xdg-mime default io.github.PikPakMedia.Rust.desktop x-scheme-handler/magnet
 
 ## 命令行工具与本地数据
 
-PikPak Rust 通过 [PikPak 官方命令行工具](https://mypikpak.com/en-US/cli)访问网盘，并使用独立的配置文件。即使已在终端登录，也需要在应用程序内登录一次。
+PikPak Rust v0.14.0 的桌面安装包已内置 [PikPak 官方命令行工具](https://mypikpak.com/en-US/cli) v0.8.2。打开 **PikPak Rust** 并选择 **Sign in with PikPak**。程序使用独立的配置文件，即使已在终端登录，也需要在程序内登录一次。内置工具会随 PikPak Rust 的发布版本更新。
 
 ### 无法启动命令行工具
 
-如果画面显示 **Set up the PikPak CLI**，请按 **Download CLI** 打开官方安装页。安装后点击 **Check again**。如已安装，请按 **Choose executable…** 选取官方的 `pikpak` 或 `pikpak.exe`。在登录界面也可以按 **Choose CLI…** 更改选择。
+如果安装后看到 **Set up the PikPak CLI**，请重新安装完整的软件包。Windows 和 Ubuntu 须保留 `runtime` 目录，macOS 须复制整个 `.app`。如果自行编译或使用旧版，可点击 **Download CLI** 前往官方安装页，安装后点击 **Check again**。如需指定其他副本，请点击 **Choose executable…** 或登录界面的 **Choose CLI…**。
 
-程序会先检查选取的文件，再保存路径。启动时，`PIKPAK_MEDIA_CLI` 指定的路径优先于已保存的选择。若两者都未设置，Windows 会检查 `%USERPROFILE%\.pikpak\pikpak.exe`，macOS 和 Ubuntu 则会检查 `~/.local/bin/pikpak`。如果仍找不到，程序会在 `PATH` 中寻找 `pikpak`。
+启动时，程序优先使用 `PIKPAK_MEDIA_CLI` 指定的路径，再检查之前选择的可执行文件是否仍然存在，然后使用内置工具。如果仍找不到，Windows 会检查 `%USERPROFILE%\.pikpak\pikpak.exe`，macOS 和 Ubuntu 会检查 `~/.local/bin/pikpak`，最后在 `PATH` 中查找 `pikpak`。
 
 如命令行工具安装在其他位置，请先完全退出 PikPak Rust，确保应用没有在系统托盘中运行。将以下示例中的命令行工具路径改为可执行文件的完整路径。
 
@@ -259,6 +259,8 @@ PIKPAK_MEDIA_CLI="$HOME/Tools/pikpak" pikpak-rust
 如果 `XDG_CONFIG_HOME` 和 `XDG_CACHE_HOME` 设为绝对路径，程序会使用对应的位置。安装脚本会依照 `XDG_DATA_HOME` 设置安装位置。反馈问题时请勿公开配置文件或预览缓存。
 
 ## 版本记录
+
+0.14.0 版的六个桌面安装包均已内置命令行工具，无需另装其他 PikPak 软件即可登录。
 
 0.13.0 版加入命令行工具设置及可关闭的更新检查。[网站](https://angusleung200.github.io/pikpak-rust/zh-Hans/)和使用指南提供英文、繁体中文和简体中文版本。
 

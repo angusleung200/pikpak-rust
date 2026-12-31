@@ -19,7 +19,8 @@ PikPak Rust is an unofficial desktop client for Ubuntu, macOS, and Windows. The 
 | Playback, subtitles, and quality changes | [media.rs](src/media.rs), [media/captions.rs](src/media/captions.rs), [media/quality.rs](src/media/quality.rs) |
 | Timeline previews | [workspace/timeline.rs](src/workspace/timeline.rs), [media/preview.rs](src/media/preview.rs) |
 | Library thumbnails, folder covers, and disk cache | [thumbnails.rs](src/thumbnails.rs) |
-| Bilingual website and download buttons | [page.mjs](website/page.mjs), [platform.mjs](website/public/platform.mjs), [release.mjs](website/release.mjs) |
+| Desktop packages and official CLI | [pikpak_cli.py](packaging/pikpak_cli.py), [pinned checksums](packaging/pikpak-cli.json), [runtime.rs](src/runtime.rs) |
+| Website and download buttons | [page.mjs](website/page.mjs), [platform.mjs](website/public/platform.mjs), [release.mjs](website/release.mjs) |
 
 ## Preserve the existing behavior
 
@@ -54,9 +55,15 @@ The [desktop workflow](.github/workflows/desktop.yml) tests native x86-64 and AR
 
 Edit the app icon in [assets/pikpak.svg](assets/pikpak.svg). Run `bash packaging/icons.sh` with `rsvg-convert` and FFmpeg to regenerate the two PNGs and the Windows ICO.
 
-For packaging changes, build with `cargo build --release --locked` and run `bash package.sh` on Ubuntu amd64 or arm64. [install.sh](install.sh) writes to the user's desktop and changes the default magnet handler. Use a disposable desktop profile when testing it.
-
 English is the default for user documentation. Keep [README.md](README.md), [README.zh-Hant.md](README.zh-Hant.md), and [README.zh-Hans.md](README.zh-Hans.md) in sync. Update the [English](docs/guide.md), [Traditional Chinese](docs/guide.zh-Hant.md), and [Simplified Chinese](docs/guide.zh-Hans.md) guides together. Keep UI labels as they appear in the app and check all language links after renaming a file or heading.
+
+## Desktop packages
+
+Run `python3 -B tests/test_bundle.py` and `cargo build --release --locked`. On Ubuntu amd64 or arm64, run `bash package.sh`. [install.sh](install.sh) writes to the user's desktop and changes the default magnet handler. Use a disposable desktop profile when testing it.
+
+The packagers use curl to fetch the official CLI from PikPak. For an offline build, set `PIKPAK_CLI_SOURCE_DIR` to a directory containing the original files named in [pikpak-cli.json](packaging/pikpak-cli.json). Both paths verify SHA-256 before installation. When updating the pin, check all six entries against the matching official release's `checksums.txt`. Keep downloaded binaries out of Git.
+
+Run the packaged executable with `--check-bundle`. This checks GStreamer and runs the packaged CLI with an empty temporary profile. The CLI stays in `runtime/bin` on Windows and Ubuntu, or in `Contents/Helpers` on macOS. Each package includes `PIKPAK-CLI.txt` with the original download URL and checksum. The project's MIT license covers its own code. The official CLI retains its [vendor terms](https://mypikpak.com/en-US/policy/user-agreement).
 
 ## Preview the website
 

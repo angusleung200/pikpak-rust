@@ -21,6 +21,14 @@ python3 packaging/bundle.py macos --arch "$arch" --sdk "$sdk" \
 install_name_tool -rpath "$sdk/lib" \
     '@executable_path/../Frameworks/GStreamer.framework/Versions/1.0/lib' "$binary"
 codesign --force --sign - "$framework"
+python3 packaging/pikpak_cli.py macos "$arch" "$contents"
+helper="$contents/Helpers/pikpak"
+lipo "$helper" -verify_arch "$arch"
+# Preserve existing signatures and sign unsigned nested code before the app.
+if ! codesign --display "$helper" 2>/dev/null; then
+    codesign --sign - "$helper"
+fi
+codesign --verify --strict "$helper"
 for size in 16 32 128 256 512; do
     for scale in 1 2; do
         suffix=""

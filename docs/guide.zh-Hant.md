@@ -202,7 +202,7 @@ xdg-mime default io.github.PikPakMedia.Rust.desktop x-scheme-handler/magnet
 
 ## 內置播放元件
 
-由 0.12.2 起，安裝套件附帶獨立的 GStreamer 函式庫、播放外掛和外掛掃描器。更新 PikPak Rust 套件即可更新這些元件。Windows 請完整解壓縮 ZIP，macOS 請複製整個應用程式。Ubuntu 的套件管理員會處理其餘系統相依套件。
+由 0.12.2 起，安裝套件附帶獨立的 GStreamer 函式庫、播放外掛和外掛掃描器。更新 PikPak Rust 套件即可更新這些元件。Windows 請完整解壓縮 ZIP，macOS 請複製整個應用程式。Ubuntu 的套件管理員會處理其餘系統相依套件。 由 v0.14.0 起，`--check-bundle` 亦會核對內置命令列工具的版本，並使用空白的臨時設定檔檢查登入狀態。
 
 如無法播放，先確認已完整安裝符合處理器架構的套件。執行下列其中一個檢查，不會登入帳戶或開啟私人檔案。成功時結束代碼為 0。
 
@@ -216,13 +216,13 @@ xdg-mime default io.github.PikPakMedia.Rust.desktop x-scheme-handler/magnet
 
 ## 命令列工具與本機資料
 
-PikPak Rust 透過 [PikPak 官方命令列工具](https://mypikpak.com/en-US/cli)存取雲端硬碟，並使用獨立的設定檔。即使已在終端機登入，也需要在應用程式內登入一次。
+PikPak Rust v0.14.0 的桌面套件已內置 [PikPak 官方命令列工具](https://mypikpak.com/en-US/cli) v0.8.2。開啟 **PikPak Rust** 並選擇 **Sign in with PikPak**。程式使用獨立的設定檔，即使已在終端機登入，也需要在程式內登入一次。內置工具會隨 PikPak Rust 的發佈版本更新。
 
 ### 無法啟動命令列工具
 
-如果畫面顯示 **Set up the PikPak CLI**，請按 **Download CLI** 開啟官方安裝頁。安裝後按 **Check again**。如已安裝，請按 **Choose executable…** 選取官方的 `pikpak` 或 `pikpak.exe`。在登入畫面也可以按 **Choose CLI…** 更改選擇。
+如安裝後看到 **Set up the PikPak CLI**，請重新安裝完整套件。Windows 和 Ubuntu 須保留 `runtime` 目錄，macOS 須複製整個 `.app`。如自行編譯或使用舊版，可按 **Download CLI** 前往官方安裝頁，安裝後按 **Check again**。如要指定其他副本，請按 **Choose executable…** 或登入畫面的 **Choose CLI…**。
 
-程式會先檢查選取的檔案，再儲存路徑。啟動時，`PIKPAK_MEDIA_CLI` 指定的路徑優先於已儲存的選擇。若兩者都未設定，Windows 會檢查 `%USERPROFILE%\.pikpak\pikpak.exe`，macOS 和 Ubuntu 則會檢查 `~/.local/bin/pikpak`。如果仍找不到，程式會在 `PATH` 中尋找 `pikpak`。
+啟動時，程式先使用 `PIKPAK_MEDIA_CLI` 指定的路徑，再檢查之前選取的執行檔是否仍然存在，然後使用內置工具。如仍找不到，Windows 會檢查 `%USERPROFILE%\.pikpak\pikpak.exe`，macOS 和 Ubuntu 則會檢查 `~/.local/bin/pikpak`，最後在 `PATH` 中尋找 `pikpak`。
 
 如命令列工具安裝在其他位置，請先完全退出 PikPak Rust，確保程式沒有在系統匣執行。將以下範例中的命令列工具路徑改為執行檔的完整路徑。
 
@@ -259,6 +259,8 @@ PIKPAK_MEDIA_CLI="$HOME/Tools/pikpak" pikpak-rust
 如果 `XDG_CONFIG_HOME` 和 `XDG_CACHE_HOME` 設為絕對路徑，程式會使用對應的位置。安裝腳本會依照 `XDG_DATA_HOME` 設定安裝位置。回報問題時請勿公開設定檔或預覽快取。
 
 ## 版本記錄
+
+0.14.0 版的六個桌面套件均已內置命令列工具，無須另裝其他 PikPak 軟件即可登入。
 
 0.13.0 版加入命令列工具設定及可關閉的更新檢查。[網站](https://angusleung200.github.io/pikpak-rust/zh-Hant/)和使用指南提供英文、繁體中文及簡體中文版本。
 

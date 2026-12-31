@@ -202,7 +202,7 @@ File selection applies to PikPak shares. The torrent form submits a magnet link 
 
 ## Bundled playback components
 
-Since 0.12.2, the packages include private GStreamer libraries, playback plug-ins and a plug-in scanner. Update PikPak Rust to update these components. Extract the complete ZIP on Windows or copy the entire app on macOS. Ubuntu’s package manager handles other system dependencies.
+Since 0.12.2, the packages include private GStreamer libraries, playback plug-ins and a plug-in scanner. Update PikPak Rust to update these components. Extract the complete ZIP on Windows or copy the entire app on macOS. Ubuntu’s package manager handles other system dependencies. From v0.14.0, `--check-bundle` also verifies the packaged CLI version and checks its sign-in status in a temporary, empty profile.
 
 If playback fails, check that you installed the complete package for your CPU. These checks return exit code 0 on success. They do not sign in or open any personal files.
 
@@ -216,13 +216,13 @@ On Windows and macOS, install FFmpeg if you enable **Allow full temporary downlo
 
 ## CLI and local data
 
-PikPak Rust uses the [official PikPak CLI](https://mypikpak.com/en-US/cli) with its own profile. Sign in through the app even if you already use the CLI in a terminal.
+PikPak Rust v0.14.0 includes the [official PikPak CLI](https://mypikpak.com/en-US/cli) v0.8.2 in each desktop package. Open **PikPak Rust** and choose **Sign in with PikPak**. The app keeps its own profile, even if you already use the CLI in a terminal. Updates to the bundled CLI come with PikPak Rust releases.
 
 ### If the app cannot start the CLI
 
-If you see **Set up the PikPak CLI**, choose **Download CLI** to open the official installer page. Install the CLI, then click **Check again**. If you already have a copy, choose **Choose executable…** and select the official `pikpak` or `pikpak.exe` file. On the sign-in screen, **Choose CLI…** lets you change the selection.
+If you see **Set up the PikPak CLI** in a packaged build, reinstall the complete package. Keep the `runtime` directory on Windows and Ubuntu. Copy the entire `.app` on macOS. For source builds or older packages, **Download CLI** opens the official installer page. After installation, select **Check again**. To use a different copy, choose **Choose executable…** or **Choose CLI…** on the sign-in screen.
 
-PikPak Rust checks the selected file before saving its path. At startup, `PIKPAK_MEDIA_CLI` takes precedence over a saved selection. With neither set, the app checks `%USERPROFILE%\.pikpak\pikpak.exe` on Windows or `~/.local/bin/pikpak` on macOS and Ubuntu. It then tries `pikpak` on your `PATH`.
+At startup, PikPak Rust uses `PIKPAK_MEDIA_CLI` first, then a saved executable that still exists, then the bundled CLI. If none is available, it checks `%USERPROFILE%\.pikpak\pikpak.exe` on Windows or `~/.local/bin/pikpak` on macOS and Ubuntu, then looks for `pikpak` on `PATH`.
 
 If you installed the CLI elsewhere, quit PikPak Rust completely, including any copy in the system tray. Replace the example CLI path below with the full path to your executable.
 
@@ -259,6 +259,8 @@ For a local build, replace `pikpak-rust` in the Ubuntu command with `./target/re
 The app uses `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` when set to absolute paths. The user installer respects `XDG_DATA_HOME`. Treat the profile and preview cache as private when reporting bugs.
 
 ## Version notes
+
+Version 0.14.0 bundles the CLI with all six desktop packages. You can sign in without installing any other PikPak software.
 
 Version 0.13.0 adds CLI setup and optional update checks. The [website](https://angusleung200.github.io/pikpak-rust/) and user guides are available in English, Traditional Chinese, and Simplified Chinese.
 

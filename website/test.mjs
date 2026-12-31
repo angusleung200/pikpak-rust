@@ -81,6 +81,21 @@ test('every translation links to all installers, checksums and alternate languag
   }
 });
 
+test('the download instructions change only when the bundled release is published', () => {
+  const releaseInfo = readRelease(release());
+  for (const [lang, text] of [
+    ['en', 'The official PikPak CLI is included'],
+    ['zh-Hant', '已內置 PikPak 官方命令列工具'],
+    ['zh-Hans', '已内置 PikPak 官方命令行工具'],
+  ]) {
+    for (const tag of ['v0.13.0', 'v0.14.0', 'v1.0.0']) {
+      const html = render({ ...releaseInfo, tag }, lang);
+      assert.equal(html.includes(text), tag !== 'v0.13.0');
+      assert.equal(html.includes('https://mypikpak.com/en-US/cli'), tag === 'v0.13.0');
+    }
+  }
+});
+
 test('each sitemap entry includes all three languages and the default', () => {
   const xml = sitemap();
   assert.equal(xml.match(/<loc>/g).length, 3);

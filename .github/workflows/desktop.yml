@@ -94,6 +94,13 @@ jobs:
           deb_root=$(mktemp -d)
           dpkg-deb --extract dist/*.deb "$deb_root"
           XDG_CACHE_HOME="$deb_root/cold" "$deb_root/usr/bin/pikpak-rust" --check-bundle
+          # An external copy must never mask a missing CLI in a package.
+          mv "$deb_root/usr/lib/pikpak-rust/runtime/bin/pikpak" "$deb_root/cli"
+          if PIKPAK_MEDIA_CLI="$deb_root/cli" "$deb_root/usr/bin/pikpak-rust" --check-bundle; then
+            echo 'Missing bundled PikPak CLI was not detected' >&2
+            exit 1
+          fi
+          mv "$deb_root/cli" "$deb_root/usr/lib/pikpak-rust/runtime/bin/pikpak"
           # The runner also has a system decoder. A missing private plug-in must fail.
           mv "$deb_root/usr/lib/pikpak-rust/runtime/lib/gstreamer-1.0/libgstlibav.so" "$deb_root/omitted.so"
           if XDG_CACHE_HOME="$deb_root/negative" "$deb_root/usr/bin/pikpak-rust" --check-bundle; then

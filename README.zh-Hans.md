@@ -33,7 +33,7 @@
 
 ## 快速开始
 
-你需要 PikPak 账号和 [PikPak 官方命令行工具](https://mypikpak.com/en-US/cli)。PikPak Rust 启动时会检查命令行工具是否已安装。桌面版安装包已内置 GStreamer 播放组件。
+**登录只需 PikPak 账号和浏览器。** 从 v0.14.0 起，Windows、macOS 和 Ubuntu 安装包已内置 [PikPak 官方命令行工具](https://mypikpak.com/en-US/cli) 和 GStreamer。无需另装官方桌面客户端，也无需在终端运行命令。
 
 ### 下载安装包
 
@@ -51,7 +51,7 @@ Windows 和 macOS 版本仍在测试。Windows 可执行文件未经签名。Mac
 
 ### 首次启动
 
-如画面显示 **Set up the PikPak CLI**，请选择 **Download CLI**，安装官方工具后再按 **Check again**。如已安装在其他位置，请按 **Choose executable…** 选取 `pikpak` 或 `pikpak.exe`。
+打开 **PikPak Rust**。Windows 用户请在解压后的文件夹中运行 `pikpak-rust.exe`。
 
 1. 选择 **Sign in with PikPak**，然后在浏览器中授予读取权限。
 2. 在 **My Drive** 点击视频缩略图上的播放按钮，播放器便会在侧边栏打开。
@@ -79,16 +79,18 @@ PikPak Rust 启动时会检查新版本，每天最多自动检查一次。打�
 
 如果已通过 DEB 安装，请直接前往[首次启动](#首次启动)。
 
+直接运行 Cargo 编译的程序仍需[单独安装命令行工具](https://mypikpak.com/en-US/cli)。打包脚本会下载并验证官方工具。离线打包请参阅[打包说明](AGENTS.md#desktop-packages)。
+
 请先安装 [Rust 1.95 或更新版本](https://rustup.rs/)。
 
 下载或克隆这个代码仓库，然后在项目根目录运行以下命令，安装依赖项、编译并启动应用。
 
 ```bash
 sudo apt update
-sudo apt install build-essential pkg-config python3 dpkg-dev libglib2.0-dev libfontconfig-dev \
+sudo apt install curl ca-certificates build-essential pkg-config python3 dpkg-dev libglib2.0-dev libfontconfig-dev \
 	libxkbcommon-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
 	gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
-	gstreamer1.0-libav gstreamer1.0-alsa libsoup-3.0-0 glib-networking ca-certificates ffmpeg libnotify-bin \
+	gstreamer1.0-libav gstreamer1.0-alsa libsoup-3.0-0 glib-networking ffmpeg libnotify-bin \
 	desktop-file-utils xdg-utils
 cargo build --release --locked
 ./target/release/pikpak-rust
@@ -104,7 +106,7 @@ bash install.sh
 
 如果要在 Ubuntu amd64 或 arm64 创建 Debian 安装包，请在编译完成后运行 `bash package.sh`。脚本会将 `.deb` 文件存放在 `target/`。安装完成后，可以自行[设置打开磁力链接的默认应用](docs/guide.zh-Hans.md#从浏览器打开磁力链接)。
 
-安装 Ubuntu 软件包后，可运行 `pikpak-rust --check-bundle`，无须登录即可检查播放组件。
+安装 Ubuntu 软件包后，可运行 `pikpak-rust --check-bundle`，无需登录即可检查内置命令行工具和播放组件。
 
 ## 参与开发
 

@@ -5,6 +5,7 @@ use gstreamer::{self as gst, prelude::*};
 use std::path::{Path, PathBuf};
 
 pub struct Bundle {
+    cli: PathBuf,
     plugins: PathBuf,
     scanner: PathBuf,
     #[cfg(not(target_os = "linux"))]
@@ -28,6 +29,14 @@ impl Bundle {
             return None;
         }
         Some(Self {
+            #[cfg(target_os = "macos")]
+            cli: directory.parent()?.join("Helpers/pikpak"),
+            #[cfg(not(target_os = "macos"))]
+            cli: root.join("bin").join(if cfg!(windows) {
+                "pikpak.exe"
+            } else {
+                "pikpak"
+            }),
             plugins: root.join("lib/gstreamer-1.0"),
             scanner: root.join("libexec/gstreamer-1.0").join(if cfg!(windows) {
                 "gst-plugin-scanner.exe"
@@ -37,6 +46,11 @@ impl Bundle {
             #[cfg(not(target_os = "linux"))]
             gio_modules: root.join("lib/gio/modules"),
         })
+    }
+
+    pub fn cli_path() -> Option<PathBuf> {
+        let exe = std::env::current_exe().ok()?;
+        Some(Self::at(exe.parent()?)?.cli)
     }
 
     // Must run at process entry, before any library initialization or workers.
@@ -104,7 +118,8 @@ fn cache_dir() -> Option<PathBuf> {
 
 pub fn check(bundle: Option<&Bundle>, require_bundle: bool) -> Result<()> {
     if require_bundle {
-        ensure!(bundle.is_some(), "Packaged GStreamer runtime not found");
+        let bundle = bundle.context("Packaged GStreamer runtime not found")?;
+        crate::cloud::Cloud::check_bundled_cli(&bundle.cli)?;
     }
     gst::init()?;
     for element in [

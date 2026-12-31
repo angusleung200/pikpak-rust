@@ -11,7 +11,13 @@ export function render({ tag, packages, notes, sums }, language) {
   const canonical = site + path;
   const guide = `${repository}/blob/main/docs/guide${path ? '.' + language : ''}.md`;
   const cli = 'https://mypikpak.com/en-US/cli';
-  const requirement = t(
+  const [major, minor] = tag.slice(1).split('.').map(Number);
+  const bundled = major > 0 || minor >= 14;
+  const requirement = bundled ? t(
+    'The official PikPak CLI is included. Open PikPak Rust and sign in with your browser.',
+    '已內置 PikPak 官方命令列工具。開啟 PikPak Rust，即可透過瀏覽器登入。',
+    '已内置 PikPak 官方命令行工具。打开 PikPak Rust，即可通过浏览器登录。'
+  ) : t(
     `Before signing in, install the <a href="${cli}">official PikPak CLI ${icon('external')}</a> separately.`,
     `登入前請另行安裝 <a href="${cli}">PikPak 官方命令列工具 ${icon('external')}</a>。`,
     `登录前请单独安装 <a href="${cli}">PikPak 官方命令行工具 ${icon('external')}</a>。`
@@ -71,8 +77,11 @@ export function render({ tag, packages, notes, sums }, language) {
 
   const questions = [
     [t('What do I need to sign in?', '登入前要準備甚麼？', '登录前要准备什么？'),
-      t(`You need a PikPak account and the <a href="${cli}">official PikPak CLI</a>. If it is missing, choose <strong>Download CLI</strong>. Install it, select <strong>Check again</strong> and choose <strong>Sign in with PikPak</strong>. Approve read access in your browser. File changes and cloud downloads require separate permission.`,
-        `你需要 PikPak 帳戶，並另行安裝 <a href="${cli}">PikPak 官方命令列工具</a>。如未安裝，請選擇 <strong>Download CLI</strong>，安裝後按 <strong>Check again</strong>。選擇 <strong>Sign in with PikPak</strong>，再於瀏覽器授予讀取權限。修改檔案和雲端下載需要額外授權。`, `你需要 PikPak 账号，并单独安装 <a href="${cli}">PikPak 官方命令行工具</a>。如未安装，请选择 <strong>Download CLI</strong>，安装后按 <strong>Check again</strong>。选择 <strong>Sign in with PikPak</strong>，然后在浏览器中授予读取权限。修改文件和云端下载需要额外授权。`)],
+      t(
+        `${requirement} Choose <strong>Sign in with PikPak</strong> and approve read access for your account. The official desktop app is optional. File changes and cloud downloads require separate permission.`,
+        `${requirement} 選擇 <strong>Sign in with PikPak</strong>，再授予帳戶讀取權限。無須安裝官方桌面程式。修改檔案和雲端下載需要額外授權。`,
+        `${requirement} 选择 <strong>Sign in with PikPak</strong>，然后授予账号读取权限。无需安装官方桌面客户端。修改文件和云端下载需要额外授权。`
+      )],
     [t('How do I check for an update?', '如何檢查更新？', '如何检查更新？'),
       t('Open <strong>About</strong> and choose <strong>Check for updates</strong>. By default, the app checks once a day on startup. You can turn this off in the same window. <strong>View release</strong> opens GitHub so you can choose when to download.',
         '開啟 <strong>About</strong>，選擇 <strong>Check for updates</strong>。程式預設在啟動時每天檢查一次，你可以在同一個視窗關閉這項功能。按 <strong>View release</strong> 可前往 GitHub 自行下載。', '打开 <strong>About</strong>，选择 <strong>Check for updates</strong>。应用默认在启动时每天检查一次，你可以在同一个窗口关闭这项功能。按 <strong>View release</strong> 可前往 GitHub 自行下载。')],

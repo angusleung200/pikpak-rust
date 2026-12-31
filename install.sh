@@ -38,6 +38,7 @@ install -Dm644 "$project_dir/LICENSE" "$app_dir/LICENSE"
 install -d "$desktop_dir"
 
 install -Dm644 "$project_dir/assets/pikpak.png" "$data_dir/icons/hicolor/256x256/apps/io.github.PikPakMedia.Rust.png"
+install -Dm644 "$project_dir/assets/pikpak.svg" "$data_dir/icons/hicolor/scalable/apps/io.github.PikPakMedia.Rust.svg"
 
 exec_path=${app_dir//\\/\\\\\\\\}
 exec_path=${exec_path//\"/\\\\\"}

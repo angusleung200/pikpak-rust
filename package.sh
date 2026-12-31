@@ -36,6 +36,7 @@ env -u LD_LIBRARY_PATH XDG_CACHE_HOME="$stage/check" GST_PLUGIN_PATH_1_0=/nonexi
 find "$stage/check" -depth -delete
 install -Dm644 "$project_dir/LICENSE" "$stage/usr/share/doc/pikpak-rust/copyright"
 install -Dm644 "$project_dir/assets/pikpak.png" "$stage/usr/share/icons/hicolor/256x256/apps/io.github.PikPakMedia.Rust.png"
+install -Dm644 "$project_dir/assets/pikpak.svg" "$stage/usr/share/icons/hicolor/scalable/apps/io.github.PikPakMedia.Rust.svg"
 install -d "$stage/usr/share/applications" "$stage/DEBIAN" "$(dirname -- "$destination")"
 cat > "$stage/usr/share/applications/io.github.PikPakMedia.Rust.desktop" <<'EOF'
 [Desktop Entry]

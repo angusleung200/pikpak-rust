@@ -1,4 +1,14 @@
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        println!("cargo::rerun-if-changed=assets/pikpak.ico");
+        winresource::WindowsResource::new()
+            .set("ProductName", "PikPak Rust")
+            .set("FileDescription", "PikPak Rust")
+            .set_icon("assets/pikpak.ico")
+            .compile()
+            .expect("embed PikPak Rust application icon");
+    }
+
     // GStreamer's universal macOS SDK uses @rpath in its install names.
     // Include the same search path for the Finder app and Cargo test executables.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {

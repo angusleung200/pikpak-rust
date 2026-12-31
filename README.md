@@ -4,6 +4,12 @@
 </h1>
 
 <p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/angusleung200/pikpak-rust?color=blue" alt="MIT license"></a>
+  <a href="https://github.com/angusleung200/pikpak-rust/releases/latest"><img src="https://img.shields.io/github/v/release/angusleung200/pikpak-rust?label=pikpak-rust&amp;color=blue" alt="Latest PikPak Rust release"></a>
+  <a href="https://github.com/angusleung200/pikpak-rust/actions/workflows/desktop.yml?query=branch%3Amain+event%3Apush"><img src="https://img.shields.io/github/actions/workflow/status/angusleung200/pikpak-rust/desktop.yml?branch=main&amp;event=push&amp;label=CI%20%28main%29&amp;logo=github" alt="Desktop build status on main"></a>
+</p>
+
+<p align="center">
   <strong>English</strong> | <a href="README.zh-Hant.md" lang="zh-Hant">中文</a>
 </p>
 

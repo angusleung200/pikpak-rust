@@ -26,7 +26,7 @@ for size in 16 32 128 256 512; do
         suffix=""
         if [[ $scale == 2 ]]; then suffix="@2x"; fi
         pixels=$((size * scale))
-        sips -z "$pixels" "$pixels" assets/pikpak.png --out "$stage/AppIcon.iconset/icon_${size}x${size}${suffix}.png" >/dev/null
+        sips -z "$pixels" "$pixels" assets/pikpak-1024.png --out "$stage/AppIcon.iconset/icon_${size}x${size}${suffix}.png" >/dev/null
     done
 done
 iconutil --convert icns "$stage/AppIcon.iconset" -o "$contents/Resources/AppIcon.icns"

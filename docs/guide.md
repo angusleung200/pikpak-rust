@@ -213,6 +213,8 @@ The app uses `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` when set to absolute paths. 
 
 ## Version notes
 
+Version 0.12.4 introduces a new app icon for Windows, macOS, and Ubuntu. Look for the smiling parcel and orange gear in the launcher and on the sign-in screen.
+
 Version 0.12.3 fixes some MPEG-TS streams that skipped ahead even at **1×**. Playback, seeking and previews use the corrected timing. The original cloud file stays unchanged.
 
 Version 0.11 added [local transfers](#local-transfers), cloud task filters, bulk task removal and quota diagnostics. Version 0.12 adds drag and drop, clipboard shortcuts, batch renaming and restore, starred and recent views, window restoration and Linux tray integration.
@@ -225,7 +227,7 @@ The [Piko comparison and direct export review](piko-review.md) covers proposals 
 
 ## Credits
 
-The [application icon](../assets/pikpak.png) comes from the PikPak Windows app. PikPak Rust is an unofficial client.
+The [PikPak Rust icon](../assets/pikpak.svg) pairs the smiling parcel from the PikPak Windows icon with a trail of pixels that forms a rust-orange gear. PikPak Rust is an unofficial client.
 
 The [screenshot](images/pikpak-rust.png) shows the running app with a sample library. The demo uses photos from [Lorem Picsum](https://picsum.photos/images) under the [Unsplash license](https://unsplash.com/license).
 

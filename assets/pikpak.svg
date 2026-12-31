@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>PikPak Rust</title>
+  <desc>A smiling white parcel on blue, with four square pixels turning into an orange gear.</desc>
+  <defs>
+    <linearGradient id="blue" x1="0.12" y1="0" x2="0.88" y2="1">
+      <stop stop-color="#064aff"/>
+      <stop offset="0.53" stop-color="#0033ee"/>
+      <stop offset="1" stop-color="#0013bc"/>
+    </linearGradient>
+    <linearGradient id="orange" x1="0.52" y1="0" x2="0.48" y2="1">
+      <stop stop-color="#ff7900"/>
+      <stop offset="0.64" stop-color="#ff6700"/>
+      <stop offset="1" stop-color="#ff8209"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" rx="222" fill="url(#blue)"/>
+
+  <path fill="url(#orange)" d="
+    M 490 122
+    Q 604 116 700 190
+    L 748 158 Q 760 150 771 161
+    L 832 222 Q 844 234 834 247
+    L 799 293 Q 818 335 830 388
+    L 893 399 Q 910 402 910 420
+    V 508 Q 910 524 894 530
+    L 835 549 Q 823 608 796 657
+    L 839 711 Q 850 724 838 737
+    L 773 804 Q 760 817 744 808
+    L 689 778 Q 642 809 574 832
+    L 552 891 Q 547 906 530 906
+    H 439 Q 421 906 417 889
+    L 405 837 Q 349 825 298 796
+    L 246 827 Q 231 835 219 822
+    L 155 753 Q 144 741 156 729
+    L 205 676
+    C 269 752 361 783 465 783
+    C 632 783 765 657 765 484
+    C 765 329 645 207 490 207 Z"/>
+
+  <rect x="221" y="224" width="48" height="48" rx="4" fill="white"/>
+  <rect x="278" y="183" width="55" height="55" rx="4" fill="#ffda00"/>
+  <rect x="342" y="141" width="63" height="63" rx="4" fill="#ffad00"/>
+  <rect x="415" y="102" width="75" height="75" rx="5" fill="#ff8900"/>
+
+  <g fill="white">
+    <path d="M212 368 245 313 Q252 301 270 299 L433 273 Q457 270 449 291
+      L433 330 Q430 339 416 341 Z"/>
+    <path d="M708 368 675 313 Q668 301 650 299 L487 273 Q463 270 471 291
+      L487 330 Q490 339 504 341 Z"/>
+    <path d="M208 375 H712 V592 A120 120 0 0 1 592 712 H328
+      A120 120 0 0 1 208 592 Z"/>
+  </g>
+  <g fill="#0339ed">
+    <rect x="349" y="448" width="50" height="94" rx="25"/>
+    <rect x="521" y="448" width="50" height="94" rx="25"/>
+  </g>
+  <path d="M401 609 Q460 642 519 609" fill="none" stroke="#0339ed"
+    stroke-width="38" stroke-linecap="round"/>
+</svg>

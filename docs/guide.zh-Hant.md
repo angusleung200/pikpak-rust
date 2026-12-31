@@ -213,6 +213,8 @@ PIKPAK_MEDIA_CLI=/opt/pikpak/bin/pikpak ./target/release/pikpak-rust
 
 ## 版本記錄
 
+0.12.4 版更新了 Windows、macOS 和 Ubuntu 的應用程式圖示。在啟動器和登入畫面上，你會看到微笑包裹和橙色齒輪。
+
 0.12.3 版修正部分 MPEG-TS 串流在 **1×** 播放時仍會跳快的問題。播放、跳播和預覽會使用修正後的時間資料，原有的雲端檔案保持不變。
 
 0.11 版加入[本機傳輸](#本機傳輸)、雲端任務篩選、批次移除任務和配額提示。0.12 版加入拖放、剪貼簿快捷鍵、批次改名和還原、星號和最近加入檢視、視窗還原及 Linux 系統匣。
@@ -225,7 +227,7 @@ PIKPAK_MEDIA_CLI=/opt/pikpak/bin/pikpak ./target/release/pikpak-rust
 
 ## 致謝
 
-[應用程式圖示](../assets/pikpak.png)取自 PikPak Windows 版。PikPak Rust 是非官方用戶端。
+[PikPak Rust 圖示](../assets/pikpak.svg)沿用 PikPak Windows 版圖示的微笑包裹，並以一串漸變的像素方塊連接橙色齒輪。PikPak Rust 是非官方用戶端。
 
 [截圖](images/pikpak-rust.png)展示程式實際執行時的示範資料庫。示範照片由 [Lorem Picsum](https://picsum.photos/images) 提供，採用 [Unsplash 授權條款](https://unsplash.com/license)。
 

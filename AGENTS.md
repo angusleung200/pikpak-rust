@@ -50,6 +50,8 @@ For UI changes, run `cargo run --locked` on a graphical desktop. Check the affec
 
 The [desktop workflow](.github/workflows/desktop.yml) tests native x86-64 and ARM64 binaries on Ubuntu, macOS, and Windows. Keep pull request jobs read-only. The `--check-runtime` flag checks GStreamer without opening a profile.
 
+Edit the app icon in [assets/pikpak.svg](assets/pikpak.svg). Run `bash packaging/icons.sh` with `rsvg-convert` and FFmpeg to regenerate the two PNGs and the Windows ICO.
+
 For packaging changes, build with `cargo build --release --locked` and run `bash package.sh` on Ubuntu amd64 or arm64. [install.sh](install.sh) writes to the user's desktop and changes the default magnet handler. Use a disposable desktop profile when testing it.
 
 English is the default for user documentation. Keep [README.md](README.md) and [README.zh-Hant.md](README.zh-Hant.md) in sync. Update the [English guide](docs/guide.md) and [Traditional Chinese guide](docs/guide.zh-Hant.md) together. Keep UI labels as they appear in the app and check both language links after renaming a file or heading.

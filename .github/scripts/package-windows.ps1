@@ -13,14 +13,17 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Failed to stage GStreamer' }
     python packaging/pikpak_cli.py windows $env:ARCH "$stage"
     if ($LASTEXITCODE -ne 0) { throw 'Failed to stage the official PikPak CLI' }
-    # A standalone worker can replace DLLs after the desktop process exits.
-    rustc --edition=2024 -C opt-level=2 packaging/windows-update.rs -o "$stage\runtime\bin\pikpak-update.exe"
+    # MSVC writes PDBs beside the executables. Only ship the tested worker.
+    $tools = Join-Path $stage 'worker-build'
+    New-Item -ItemType Directory -Force -Path "$tools\runtime\bin" | Out-Null
+    rustc --edition=2024 -C opt-level=2 packaging/windows-update.rs -o "$tools\runtime\bin\pikpak-update.exe"
     if ($LASTEXITCODE -ne 0) { throw 'Failed to build the portable updater' }
-    rustc --edition=2024 --test packaging/windows-update.rs -o "$stage\worker-tests.exe"
+    rustc --edition=2024 --test packaging/windows-update.rs -o "$tools\worker-tests.exe"
     if ($LASTEXITCODE -ne 0) { throw 'Failed to compile updater tests' }
-    & "$stage\worker-tests.exe"
+    & "$tools\worker-tests.exe"
     if ($LASTEXITCODE -ne 0) { throw 'Portable update tests failed' }
-    Remove-Item -LiteralPath "$stage\worker-tests.exe"
+    Move-Item -LiteralPath "$tools\runtime\bin\pikpak-update.exe" -Destination "$stage\runtime\bin\pikpak-update.exe"
+    Remove-Item -LiteralPath $tools -Recurse -Force
 
     # Check the files as extracted by a user without the development SDK.
     [System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $archive)

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md" lang="en">English</a> | <strong>繁體中文</strong>
+  <a href="README.md" lang="en">English</a> | <strong>繁體中文</strong> | <a href="README.zh-Hans.md" lang="zh-Hans">简体中文</a>
 </p>
 
 <p align="center">
@@ -33,7 +33,7 @@
 
 ## 快速開始
 
-你需要一個 PikPak 帳戶。登入前，請另行安裝 [PikPak 官方命令列工具](https://mypikpak.com/en-US/cli)。桌面版套件已內置 GStreamer 播放元件。
+你需要 PikPak 帳戶和 [PikPak 官方命令列工具](https://mypikpak.com/en-US/cli)。PikPak Rust 啟動時會檢查命令列工具是否已安裝。桌面版套件已內置 GStreamer 播放元件。
 
 ### 下載安裝套件
 
@@ -51,11 +51,17 @@ Windows 和 macOS 版本仍在測試。Windows 執行檔未經簽署。Mac 版�
 
 ### 首次啟動
 
-1. 開啟 PikPak Rust，選擇 **Sign in with PikPak**，再於瀏覽器授予讀取權限。
+如畫面顯示 **Set up the PikPak CLI**，請選擇 **Download CLI**，安裝官方工具後再按 **Check again**。如已安裝在其他位置，請按 **Choose executable…** 選取 `pikpak` 或 `pikpak.exe`。
+
+1. 選擇 **Sign in with PikPak**，再於瀏覽器授予讀取權限。
 2. 在 **My Drive** 按一下影片縮圖上的播放按鈕，播放器便會在側欄開啟。
 3. 如需管理檔案、分享或雲端下載，請在 **Account** 選擇 **Authorize file management and cloud downloads**。授權後再試一次原來的操作。
 
 如無法啟動命令列工具，請[檢查執行檔路徑](docs/guide.zh-Hant.md#無法啟動命令列工具)。如無法播放影片，請[檢查播放元件](docs/guide.zh-Hant.md#內置播放元件)。
+
+### 版本更新
+
+PikPak Rust 啟動時會檢查新版本，每天最多自動檢查一次。開啟 **About** 可[更改設定或立即檢查](docs/guide.zh-Hant.md#檢查更新)。你可以自行決定何時下載和安裝新版本。
 
 ## 主要功能
 

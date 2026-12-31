@@ -1,6 +1,6 @@
 # PikPak Rust 0.8 新功能
 
-[English](whats-new-0.8.md) | **中文** · [使用指南](guide.zh-Hant.md) · [快速開始](../README.zh-Hant.md#快速開始)
+[English](whats-new-0.8.md) | **繁體中文** | [简体中文](whats-new-0.8.zh-Hans.md) · [使用指南](guide.zh-Hant.md) · [快速開始](../README.zh-Hant.md#快速開始)
 
 ## 播放器
 

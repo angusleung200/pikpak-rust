@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { detectDevice, identify } from './public/platform.mjs';
 import { readRelease, repository } from './release.mjs';
 import { render } from './page.mjs';
+import { locales, alternates, sitemap } from './locales.mjs';
+import { site } from './release.mjs';
 
 for (const [platform, os] of [['Windows', 'windows'], ['macOS', 'macos'], ['Linux', 'ubuntu']]) {
   for (const [architecture, arch] of [['x86', 'x64'], ['arm', 'arm64']]) {
@@ -55,17 +57,36 @@ function release() {
   };
 }
 
-test('both static pages link directly to every installer and checksum file', () => {
+test('every translation links to all installers, checksums and alternate languages', () => {
   const data = release();
   const info = readRelease(data);
-  for (const lang of ['en', 'zh-Hant']) {
+  for (const lang of ['en', 'zh-Hant', 'zh-Hans']) {
     const html = render(info, lang);
     assert.ok(html.includes(`<html lang="${lang}">`));
     assert.equal(html.match(/class="file"/g).length, 6);
     for (const { browser_download_url } of data.assets) {
       assert.ok(html.includes(`href="${browser_download_url}"`));
     }
-    assert.ok(html.includes(lang === 'en' ? 'href="./zh-Hant/"' : 'href="../"'));
+    assert.ok(!html.includes('undefined'));
+    assert.ok(html.includes(`rel="canonical" href="${site}${locales[lang].path}"`));
+    for (const [alternate, url] of alternates) {
+      assert.ok(html.includes(`rel="alternate" hreflang="${alternate}" href="${url}"`));
+      if (alternate === lang || alternate === 'x-default') continue;
+      const base = lang === 'en' ? './' : '../';
+      assert.ok(html.includes(`href="${base}${locales[alternate].path}" hreflang="${alternate}"`));
+    }
+    const structured = JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1]);
+    assert.equal(structured.inLanguage, lang);
+    assert.equal(structured.softwareVersion, '1.2.3');
+  }
+});
+
+test('each sitemap entry includes all three languages and the default', () => {
+  const xml = sitemap();
+  assert.equal(xml.match(/<loc>/g).length, 3);
+  assert.equal(xml.match(/<xhtml:link/g).length, 12);
+  for (const data of Object.values(locales)) {
+    assert.ok(xml.includes(`<loc>${site}${data.path}</loc>`));
   }
 });
 

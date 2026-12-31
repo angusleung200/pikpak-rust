@@ -28,9 +28,11 @@ mod library;
 mod manage;
 mod playback;
 mod rename;
+mod setup;
 mod tabs;
 mod timeline;
 mod transfers;
+mod updates;
 use playback::Session;
 
 const FIELDS: [SortBy; 4] = [SortBy::Name, SortBy::Modified, SortBy::Size, SortBy::Type];
@@ -77,6 +79,8 @@ struct BrowseSettings {
     left_width: u32,
     right_width: u32,
     volume: Volume,
+    cli_path: Option<PathBuf>,
+    updates: updates::Preferences,
 }
 
 impl BrowseSettings {
@@ -195,6 +199,9 @@ fn inspect_folder(mut list: impl FnMut(bool, &str) -> Result<Page>) -> Result<Pa
 
 enum Event {
     Manage(manage::Update),
+    Setup(Option<Result<setup::CheckedCli>>),
+    Version(Result<semver::Version>),
+    BrowserError,
     Auth(Result<Option<String>>),
     Logout(Result<()>),
     Page(u64, Location, bool, Result<Page>),
@@ -256,7 +263,7 @@ impl Controller {
         let settings_path = profile.join("view.json");
         let settings = BrowseSettings::read(&settings_path);
         let desktop = desktop::Desktop::start(profile.join("desktop.json"));
-        let cloud = Cloud::new(profile);
+        let cloud = Cloud::new(profile, settings.cli_path.as_deref());
         let http = https_client()?;
         let (output, incoming) = mpsc::channel();
         Ok(Self {
@@ -1117,8 +1124,19 @@ impl Controller {
     fn handle(&mut self, app: &Workspace, event: Event) {
         match event {
             Event::Manage(update) => self.management_event(app, update),
+            Event::Setup(result) => self.finish_setup(app, result),
+            Event::Version(result) => self.finish_update_check(app, result),
+            Event::BrowserError => self.notice(
+                app,
+                "Could not open the browser. Check your default browser settings.".into(),
+            ),
             Event::Auth(result) => {
                 self.busy = false;
+                app.set_needs_cli(
+                    result
+                        .as_ref()
+                        .is_err_and(|e| e.is::<cloud::CliUnavailable>()),
+                );
                 self.account = result.as_ref().ok().and_then(Clone::clone);
                 self.load_library(app);
                 self.update_nav(app);
@@ -1524,6 +1542,22 @@ pub fn run(
     }
 
     clipboard::bind(&app, &state);
+    bind!(app, on_check_cli, |state, app, browse| {
+        state.check_cli(&app, browse);
+    });
+    bind!(app, on_get_cli, |state, _app| {
+        state.open_browser("https://mypikpak.com/en-US/cli".to_owned());
+    });
+    bind!(app, on_check_updates, |state, app| {
+        state.check_updates(&app);
+    });
+    bind!(app, on_auto_updates_changed, |state, app, enabled| {
+        state.settings.updates.disabled = !enabled;
+        state.save_settings(&app);
+    });
+    bind!(app, on_open_update, |state, app| {
+        state.open_update(&app);
+    });
     bind!(app, on_clipboard_copy, |state, app, cut| {
         state.copy_selection(&app, cut);
     });
@@ -1771,6 +1805,7 @@ pub fn run(
     });
 
     state.borrow().render_tree(&app);
+    state.borrow().init_updates(&app);
     state.borrow_mut().authenticate(&app, false);
     let refresh = slint::Timer::default();
     let weak = app.as_weak();

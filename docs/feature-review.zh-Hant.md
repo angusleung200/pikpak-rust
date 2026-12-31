@@ -1,6 +1,6 @@
 # PikPak Rust 0.7.0 功能對照
 
-[English](feature-review.md) | **中文** · Ubuntu · 2026 年 12 月 28 日
+[English](feature-review.md) | **繁體中文** | [简体中文](feature-review.zh-Hans.md) · Ubuntu · 2026 年 12 月 28 日
 
 > 本文記錄 0.7 版的功能差異。後續變更請參閱 [0.8 新功能](whats-new-0.8.zh-Hant.md)和[目前的使用指南](guide.zh-Hant.md)。
 

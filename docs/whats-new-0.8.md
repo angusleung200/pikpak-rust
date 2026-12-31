@@ -1,6 +1,6 @@
 # What's new in PikPak Rust 0.8
 
-**English** | [中文](whats-new-0.8.zh-Hant.md) · [User guide](guide.md) · [Quick start](../README.md#quick-start)
+**English** | [繁體中文](whats-new-0.8.zh-Hant.md) | [简体中文](whats-new-0.8.zh-Hans.md) · [User guide](guide.md) · [Quick start](../README.md#quick-start)
 
 ## Playback
 

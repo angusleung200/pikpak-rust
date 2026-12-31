@@ -1,6 +1,6 @@
 # PikPak Rust 0.8.5 feature review and direct cloud exports
 
-**English** · [繁體中文](piko-review.zh-Hant.md) · 28 December 2026
+**English** | [繁體中文](piko-review.zh-Hant.md) | [简体中文](piko-review.zh-Hans.md) · 28 December 2026
 
 **Test 115 and 123 Cloud first for the Chinese market. Use pCloud as the reference integration.** Baidu Netdisk and personal Alipan remain requested destinations, but the available evidence does not justify promising a direct transfer. For playback, prioritize a filmstrip reusing existing thumbnails and an indicator of buffered ranges.
 

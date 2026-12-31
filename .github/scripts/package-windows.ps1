@@ -8,7 +8,7 @@ $exe = Join-Path $stage 'pikpak-rust.exe'
 $archive = Join-Path (Resolve-Path dist) "pikpak-rust-$version-windows-$env:ARCH.zip"
 try {
     Copy-Item 'target/release/pikpak-rust.exe' $exe
-    Copy-Item 'LICENSE', 'README.md', 'README.zh-Hant.md' $stage
+    Copy-Item 'LICENSE', 'README.md', 'README.zh-Hant.md', 'README.zh-Hans.md' $stage
     python packaging/bundle.py windows --arch $env:ARCH --sdk 'C:\gst-sdk' --dest "$stage\runtime" --binary $exe
     if ($LASTEXITCODE -ne 0) { throw 'Failed to stage GStreamer' }
 

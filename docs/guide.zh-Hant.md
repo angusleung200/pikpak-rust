@@ -1,6 +1,6 @@
 # PikPak Rust 使用指南
 
-[English](guide.md) | **繁體中文**
+[English](guide.md) | **繁體中文** | [简体中文](guide.zh-Hans.md)
 
 [下載](https://angusleung200.github.io/pikpak-rust/zh-Hant/#downloads) · [快速開始](../README.zh-Hant.md#快速開始) · [播放器操作](#播放器操作) · [雲端下載](#雲端下載) · [檔案與分享](#檔案與分享)
 
@@ -19,6 +19,12 @@
 | Ubuntu 24.04 | `amd64.deb` | `arm64.deb` |
 
 如要核對下載檔案，請開啟同一版本的 `SHA256SUMS`，找出相同檔名的一行，比對 SHA-256 校驗碼。然後按照[安裝和登入步驟](../README.zh-Hant.md#快速開始)操作。
+
+## 檢查更新
+
+在登入畫面開啟 **About**，或按工具列的資訊圖示，然後選擇 **Check for updates**。如有新版本，按 **View release** 可前往 GitHub 發佈頁。按橫幅上的 **Later** 可隱藏提示，直至下次啟動。
+
+PikPak Rust 啟動時會向專案網站查詢[最新版本號碼](https://angusleung200.github.io/pikpak-rust/latest.json)，每 24 小時最多自動查詢一次。查詢不會傳送 PikPak 帳戶或檔案資料。取消勾選 **Check on startup, once per day** 後，程式只會在你手動檢查時查詢。程式不會自動安裝更新。
 
 ## 瀏覽雲端硬碟
 
@@ -214,7 +220,9 @@ PikPak Rust 透過 [PikPak 官方命令列工具](https://mypikpak.com/en-US/cli
 
 ### 無法啟動命令列工具
 
-如果畫面顯示 **Could not start the official PikPak CLI**，請檢查執行檔路徑。程式會優先使用 `PIKPAK_MEDIA_CLI` 指定的路徑。若未設定，Windows 會檢查 `%USERPROFILE%\.pikpak\pikpak.exe`，macOS 和 Ubuntu 則會檢查 `~/.local/bin/pikpak`。如果仍找不到，程式會在 `PATH` 中尋找 `pikpak`。
+如果畫面顯示 **Set up the PikPak CLI**，請按 **Download CLI** 開啟官方安裝頁。安裝後按 **Check again**。如已安裝，請按 **Choose executable…** 選取官方的 `pikpak` 或 `pikpak.exe`。在登入畫面也可以按 **Choose CLI…** 更改選擇。
+
+程式會先檢查選取的檔案，再儲存路徑。啟動時，`PIKPAK_MEDIA_CLI` 指定的路徑優先於已儲存的選擇。若兩者都未設定，Windows 會檢查 `%USERPROFILE%\.pikpak\pikpak.exe`，macOS 和 Ubuntu 則會檢查 `~/.local/bin/pikpak`。如果仍找不到，程式會在 `PATH` 中尋找 `pikpak`。
 
 如命令列工具安裝在其他位置，請先完全退出 PikPak Rust，確保程式沒有在系統匣執行。將以下範例中的命令列工具路徑改為執行檔的完整路徑。
 
@@ -252,6 +260,8 @@ PIKPAK_MEDIA_CLI="$HOME/Tools/pikpak" pikpak-rust
 
 ## 版本記錄
 
+0.13.0 版加入命令列工具設定及可關閉的更新檢查。[網站](https://angusleung200.github.io/pikpak-rust/zh-Hant/)和使用指南提供英文、繁體中文及簡體中文版本。
+
 0.12.4 版更新了 Windows、macOS 和 Ubuntu 的應用程式圖示。在啟動器和登入畫面上，你會看到微笑包裹和橙色齒輪。
 
 0.12.3 版修正部分 MPEG-TS 串流在 **1×** 播放時仍會跳快的問題。播放、跳播和預覽會使用修正後的時間資料，原有的雲端檔案保持不變。
@@ -268,8 +278,9 @@ PIKPAK_MEDIA_CLI="$HOME/Tools/pikpak" pikpak-rust
 
 [PikPak Rust 圖示](../assets/pikpak.svg)沿用 PikPak Windows 版圖示的微笑包裹，並以一串漸變的像素方塊連接橙色齒輪。PikPak Rust 是非官方用戶端。
 
-[截圖](images/pikpak-rust.png)和 [16 秒示範影片](https://angusleung200.github.io/pikpak-rust/demo.mp4)均使用示範資料庫。影片以 Ubuntu 上的 0.8.1 版示範播放和時間軸預覽。照片由 [Lorem Picsum](https://picsum.photos/images) 提供，採用 [Unsplash 授權條款](https://unsplash.com/license)。
+[截圖](images/pikpak-rust.png)和 [16 秒示範影片](https://angusleung200.github.io/pikpak-rust/demo.mp4)均使用示範資料庫。影片以 Ubuntu 上的 0.13.0 版示範側欄播放、時間軸預覽和膠片速覽。照片由 [Lorem Picsum](https://picsum.photos/images) 提供，採用 [Unsplash 授權條款](https://unsplash.com/license)。
 
 - 資料夾封面由 Wolfgang Lutz、Kevin Young 和 Tim Marshall 拍攝。
 - 影片縮圖由 Andrew Ridley、Alexey Topolyanskiy、Daniel Genser、Vashishtha Jogi、Philippe Wuyts 和 Andrew Coelho 拍攝。
 - 側欄照片由 Roberto Nickson 拍攝。
+- 示範影片的其他照片由 Tyler Wanlass、Joseph Barrientos、Christian Joudrey、Aleksandra Boguslawska、Patrick Fore 和 Paul Jarvis 拍攝。

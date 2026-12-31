@@ -33,6 +33,19 @@ export component Workspace inherits Window {
     callback hide-to-tray();
     callback request-quit();
     in property <bool> connected;
+    in property <bool> needs-cli;
+    callback check-cli(bool);
+    callback get-cli();
+    in property <string> app-version;
+    in property <string> update-status;
+    in property <string> available-version;
+    in property <bool> checking-updates;
+    in-out property <bool> auto-updates;
+    callback auto-updates-changed(bool);
+    callback check-updates();
+    callback open-update();
+    private property <bool> dismissed-update;
+    private property <bool> show-update: root.available-version != "" && !root.dismissed-update && !Transport.fullscreen-player;
     in property <[string]> tab-titles;
     in property <int> tab-index;
     callback switch-tab(int);
@@ -113,7 +126,7 @@ export component Workspace inherits Window {
     private property <bool> showing-media: has-media && show-player;
     out property <bool> player-visible: showing-media && inspector-visible;
     private property <bool> expanded-player: false;
-    private property <length> bar-height: Transport.fullscreen-player ? 0px : 66px;
+    private property <length> bar-height: Transport.fullscreen-player ? 0px : root.show-update ? 108px : 66px;
     in-out property <float> preferred-left;
     in-out property <float> preferred-right;
     callback save-widths();
@@ -282,7 +295,7 @@ export component Workspace inherits Window {
             return reject;
         }
         header := Rectangle {
-            x: 0; y: 0; width: parent.width; height: root.bar-height;
+            x: 0; y: root.bar-height - 66px; width: parent.width; height: 66px;
             visible: !Transport.fullscreen-player && root.connected;
             background: Theme.rail;
             Rectangle { y: parent.height - 1px; height: 1px; background: Theme.edge; }
@@ -739,11 +752,35 @@ export component Workspace inherits Window {
                     Image { width: 66px; height: 66px; source: root.brand-icon; image-fit: contain; }
                 }
                 Text { text: "PikPak Rust"; color: Theme.ink; font-size: 27px; font-weight: 750; horizontal-alignment: center; }
+                if root.needs-cli: Text {
+                    text: "Set up the PikPak CLI";
+                    color: Theme.ink; font-size: 18px; font-weight: 650; horizontal-alignment: center;
+                }
                 Text {
                     text: root.status == "" ? "Sign in to browse your drive and play media." : root.status;
                     color: Theme.muted; font-size: 15px; wrap: word-wrap; horizontal-alignment: center;
                 }
-                HorizontalLayout { alignment: center;
+                if root.needs-cli: Rectangle {
+                    height: 124px;
+                    Rectangle {
+                        width: 556px; x: (parent.width - self.width) / 2;
+                        background: Theme.panel; border-radius: 12px; border-width: 1px; border-color: Theme.edge;
+                        VerticalLayout {
+                            padding: 16px; spacing: 12px;
+                            Text {
+                                text: "Install the official CLI, then check again. If you already have it, choose the executable. You’ll approve read access in your browser.";
+                                color: Theme.ink; font-size: 14px; wrap: word-wrap; horizontal-alignment: center;
+                            }
+                            HorizontalLayout {
+                                height: 36px; spacing: 10px;
+                                Action { label: "Download CLI"; primary: true; available: !root.busy; invoked => { root.get-cli(); } }
+                                Action { label: "Choose executable…"; available: !root.busy; invoked => { root.check-cli(true); } }
+                                Action { label: root.busy ? "Checking…" : "Check again"; available: !root.busy; invoked => { root.check-cli(false); } }
+                            }
+                        }
+                    }
+                }
+                if !root.needs-cli: HorizontalLayout { alignment: center;
                     Action {
                         height: 40px; width: 194px; primary: true; available: !root.busy;
                         label: root.busy ? "Connecting…" : "Sign in with PikPak";
@@ -753,11 +790,21 @@ export component Workspace inherits Window {
                 HorizontalLayout { alignment: center;
                     Action { quiet: true; label: "Hide to tray"; invoked => { root.hide-to-tray(); } }
                     Action { quiet: true; label: "About"; invoked => { root.about = true; dialog.focus(); } }
+                    if !root.needs-cli: Action { quiet: true; label: "Choose CLI…"; available: !root.busy; invoked => { root.check-cli(true); } }
                 }
             }
         }
     }
 
+    if root.show-update: Rectangle {
+        x: 0; y: 0; height: 42px; width: root.width; background: Theme.selected;
+        HorizontalLayout {
+            alignment: center; spacing: 14px; padding: 5px;
+            Text { text: "PikPak Rust " + root.available-version + " is available."; vertical-alignment: center; color: Theme.ink; }
+            Action { label: "View release"; width: 125px; primary: true; invoked => { root.open-update(); } }
+            Action { label: "Later"; width: 74px; quiet: true; invoked => { root.dismissed-update = true; } }
+        }
+    }
     if root.notice != "" && !root.modal-open: Rectangle {
         x: (parent.width - self.width)/2; y: parent.height - self.height - 24px;
         width: min(550px, parent.width - 40px); height: 54px;
@@ -859,15 +906,25 @@ export component Workspace inherits Window {
             TouchArea { clicked => { root.close-dialog(); } }
             Rectangle {
                 x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-                width: 380px; height: root.signing-out ? 172px : 220px;
+                width: root.signing-out ? 380px : 448px; height: root.signing-out ? 172px : 350px;
                 background: Theme.panel; border-radius: 11px; border-width: 1px; border-color: Theme.edge;
                 TouchArea {}
                 VerticalLayout {
                     padding: 18px; spacing: 14px;
-                    Text { text: root.signing-out ? "Sign out of PikPak?" : "PikPak Rust"; color: Theme.ink; font-weight: 700; font-size: 18px; }
+                    Text { text: root.signing-out ? "Sign out of PikPak?" : "PikPak Rust " + root.app-version; color: Theme.ink; font-weight: 700; font-size: 18px; }
                     if root.signing-out: Text {
                         text: "Playback will stop. Cached previews and the local search index for this account will be cleared.";
                         wrap: word-wrap; color: Theme.muted; font-size: 14px;
+                    }
+                    if root.about: Text { text: root.update-status == "" ? "Check for a newer desktop release." : root.update-status; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                    if root.about: HorizontalLayout {
+                        height: 36px; spacing: 10px;
+                        Action { label: "Check for updates"; available: !root.checking-updates; invoked => { root.check-updates(); } }
+                        if root.available-version != "": Action { label: "View release"; primary: true; invoked => { root.open-update(); } }
+                    }
+                    if root.about: CheckBox {
+                        text: "Check on startup, once per day"; checked <=> root.auto-updates;
+                        toggled => { root.auto-updates-changed(self.checked); }
                     }
                     if root.about: AboutSlint { height: 100px; }
                     HorizontalLayout {

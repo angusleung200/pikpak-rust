@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -188,25 +188,46 @@ pub struct Cloud {
     pub(crate) profile: PathBuf,
 }
 
+#[derive(Debug)]
+pub(crate) struct CliUnavailable(std::io::ErrorKind);
+
+impl std::fmt::Display for CliUnavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            std::io::ErrorKind::NotFound => f.write_str("The official PikPak CLI was not found on this computer."),
+            std::io::ErrorKind::PermissionDenied => f.write_str("The selected PikPak CLI does not have permission to run."),
+            _ => f.write_str("Could not start the official PikPak CLI. Check that you installed the correct version."),
+        }
+    }
+}
+
+impl std::error::Error for CliUnavailable {}
+
 type TransferMonitor<'a> = (
     &'a crate::operations::TransferControl,
     &'a dyn Fn(u64, Option<u64>),
 );
 
 impl Cloud {
-    pub fn new(profile: PathBuf) -> Self {
-        let binary = std::env::var_os("PIKPAK_MEDIA_CLI").unwrap_or_else(|| {
-            let local = if cfg!(windows) {
-                home().join(".pikpak/pikpak.exe")
-            } else {
-                home().join(".local/bin/pikpak")
-            };
-            if local.is_file() {
-                local.into_os_string()
-            } else {
-                "pikpak".into()
-            }
-        });
+    pub fn new(profile: PathBuf, selected: Option<&Path>) -> Self {
+        let binary = std::env::var_os("PIKPAK_MEDIA_CLI")
+            .or_else(|| {
+                selected
+                    .filter(|path| path.is_absolute())
+                    .map(OsString::from)
+            })
+            .unwrap_or_else(|| {
+                let local = if cfg!(windows) {
+                    home().join(".pikpak/pikpak.exe")
+                } else {
+                    home().join(".local/bin/pikpak")
+                };
+                if local.is_file() {
+                    local.into_os_string()
+                } else {
+                    "pikpak".into()
+                }
+            });
         Self { binary, profile }
     }
 
@@ -274,12 +295,7 @@ impl Cloud {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|error| {
-                anyhow!(
-                    "Could not start the official PikPak CLI. Check that pikpak is installed. ({})",
-                    error.kind()
-                )
-            })?;
+            .map_err(|error| CliUnavailable(error.kind()))?;
 
         let (sender, receiver) = std::sync::mpsc::channel();
         let stdout = collect_progress(child.stdout.take().unwrap(), sender.clone());

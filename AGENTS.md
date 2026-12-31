@@ -9,6 +9,7 @@ PikPak Rust is an unofficial desktop client for Ubuntu, macOS, and Windows. The 
 | Startup and forwarding links to the running window | [main.rs](src/main.rs), [instance.rs](src/instance.rs), [instance_windows.rs](src/instance_windows.rs) |
 | Private files and exclusive download publication | [platform.rs](src/platform.rs) |
 | CLI execution, sign-in, listings, and media URLs | [cloud.rs](src/cloud.rs) |
+| First launch, CLI selection, and version checks | [setup.rs](src/workspace/setup.rs), [updates.rs](src/workspace/updates.rs), [workspace.slint](ui/workspace.slint) |
 | Drive operations, transfers, tasks, and shares | [operations.rs](src/operations.rs), [operations/extras.rs](src/operations/extras.rs) |
 | Local torrent parsing | [torrent.rs](src/torrent.rs) |
 | Navigation, selection, and UI callbacks | [workspace.rs](src/workspace.rs), [ui/workspace.slint](ui/workspace.slint), [ui/gallery.slint](ui/gallery.slint) |
@@ -41,10 +42,10 @@ cargo test --locked
 
 Keep regression tests beside the implementation in `#[cfg(test)]` modules. CLI tests use [tests/fixtures/pikpak.sh](tests/fixtures/pikpak.sh) with temporary replies. They need no live account.
 
-For the ignored media tests, serve a 12-second video over local HTTPS with byte-range support. Use four seconds each of red, bright green, and blue, in that order. Set `PIKPAK_TEST_FIXTURE_URL` to the video URL. If the server uses a private test CA, set `SSL_CERT_FILE` to its PEM file. The keyframe test also needs FFmpeg with `libx264`.
+For the ignored media tests, serve a 12-second video over local HTTPS with byte-range support. Use four seconds each of red, bright green, and blue, in that order. Set `PIKPAK_TEST_FIXTURE_URL` to the video URL. If the server uses a private test CA, set `SSL_CERT_FILE` to its PEM file. Install FFmpeg with `libx264` and `libx265`, GStreamer's MPEG-TS demuxer, and an HEVC decoder. On Linux, run the suite on a private D-Bus session for the system tray test.
 
 ```bash
-cargo test --locked -- --include-ignored
+PIKPAK_TEST_PRIVATE_DBUS=1 dbus-run-session -- cargo test --locked -- --include-ignored
 ```
 
 For UI changes, run `cargo run --locked` on a graphical desktop. Check the affected flow in both a wide and a narrow window. For an isolated session, set `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` to temporary absolute paths and `PIKPAK_MEDIA_CLI` to a test executable. The Bash fixture needs prepared responses.
@@ -55,11 +56,11 @@ Edit the app icon in [assets/pikpak.svg](assets/pikpak.svg). Run `bash packaging
 
 For packaging changes, build with `cargo build --release --locked` and run `bash package.sh` on Ubuntu amd64 or arm64. [install.sh](install.sh) writes to the user's desktop and changes the default magnet handler. Use a disposable desktop profile when testing it.
 
-English is the default for user documentation. Keep [README.md](README.md) and [README.zh-Hant.md](README.zh-Hant.md) in sync. Update the [English guide](docs/guide.md) and [Traditional Chinese guide](docs/guide.zh-Hant.md) together. Keep UI labels as they appear in the app and check both language links after renaming a file or heading.
+English is the default for user documentation. Keep [README.md](README.md), [README.zh-Hant.md](README.zh-Hant.md), and [README.zh-Hans.md](README.zh-Hans.md) in sync. Update the [English](docs/guide.md), [Traditional Chinese](docs/guide.zh-Hant.md), and [Simplified Chinese](docs/guide.zh-Hans.md) guides together. Keep UI labels as they appear in the app and check all language links after renaming a file or heading.
 
 ## Preview the website
 
-The [Pages workflow](.github/workflows/pages.yml) builds both languages from the latest stable release. The build needs all six desktop packages and `SHA256SUMS`. To preview the site locally, run these commands from the repository root.
+The [Pages workflow](.github/workflows/pages.yml) builds all three languages, `sitemap.xml`, and the desktop update feed at `latest.json` from the latest stable release. The build needs all six desktop packages and `SHA256SUMS`. To preview the site locally, run these commands from the repository root.
 
 ```bash
 node --test website/test.mjs
@@ -67,4 +68,4 @@ curl -fsSL https://api.github.com/repos/angusleung200/pikpak-rust/releases/lates
 python3 -m http.server 8000 --bind 127.0.0.1 --directory target/pages
 ```
 
-Open `http://127.0.0.1:8000/` and switch to **繁體中文**. Check the download buttons and the links between each page and its guide. The READMEs link to `#pkg-windows`, `#pkg-macos`, and `#pkg-ubuntu` in both languages.
+Open `http://127.0.0.1:8000/` and switch between **English**, **繁體中文**, and **简体中文**. Check the download buttons and each page's guide link. The READMEs link to `#pkg-windows`, `#pkg-macos`, and `#pkg-ubuntu`. Keep the public IndexNow verification file under `website/public/` so search engines can verify submissions for this project.

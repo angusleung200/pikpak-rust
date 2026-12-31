@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong>English</strong> | <a href="README.zh-Hant.md" lang="zh-Hant">繁體中文</a>
+  <strong>English</strong> | <a href="README.zh-Hant.md" lang="zh-Hant">繁體中文</a> | <a href="README.zh-Hans.md" lang="zh-Hans">简体中文</a>
 </p>
 
 <p align="center">
@@ -33,7 +33,7 @@
 
 ## Quick start
 
-You need a PikPak account. Install the [official PikPak CLI](https://mypikpak.com/en-US/cli) separately before you sign in. The desktop packages include GStreamer for playback.
+You need a PikPak account and the [official PikPak CLI](https://mypikpak.com/en-US/cli). PikPak Rust checks for the CLI when it starts. The desktop packages include GStreamer for playback.
 
 ### Download a package
 
@@ -51,11 +51,17 @@ For another version or its `SHA256SUMS` file, open [GitHub Releases](https://git
 
 ### First launch
 
-1. Open PikPak Rust and choose **Sign in with PikPak**. Approve read access in your browser.
+If you see **Set up the PikPak CLI**, choose **Download CLI**. Install the official tool and select **Check again**. If you installed it elsewhere, use **Choose executable…** to select `pikpak` or `pikpak.exe`.
+
+1. Choose **Sign in with PikPak**. Approve read access in your browser.
 2. In **My Drive**, click the play button on a video thumbnail. The player opens beside your files.
 3. To manage files, shares, or cloud downloads, open **Account** and choose **Authorize file management and cloud downloads**. Retry the action after approval.
 
 If PikPak Rust cannot start the CLI, [check the executable path](docs/guide.md#if-the-app-cannot-start-the-cli). If a video fails to play, [check the playback components](docs/guide.md#bundled-playback-components).
+
+### Updates
+
+PikPak Rust checks for a new release on startup at most once a day. Open **About** to [change this setting or check now](docs/guide.md#check-for-updates). You choose when to download and install a release.
 
 ## What you can do
 

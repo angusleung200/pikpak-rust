@@ -1,6 +1,6 @@
 # PikPak Rust user guide
 
-**English** | [繁體中文](guide.zh-Hant.md)
+**English** | [繁體中文](guide.zh-Hant.md) | [简体中文](guide.zh-Hans.md)
 
 [Downloads](https://angusleung200.github.io/pikpak-rust/#downloads) · [Quick start](../README.md#quick-start) · [Player controls](#player-controls) · [Cloud downloads](#cloud-downloads) · [Files and shares](#files-and-shares)
 
@@ -19,6 +19,12 @@ If you download from [GitHub Releases](https://github.com/angusleung200/pikpak-r
 | Ubuntu 24.04 | `amd64.deb` | `arm64.deb` |
 
 To check your download, compare its SHA-256 hash with the line for that filename in `SHA256SUMS` from the same release. Follow the [installation and sign-in steps](../README.md#quick-start).
+
+## Check for updates
+
+Open **About** on the sign-in screen or click the information icon in the toolbar. Choose **Check for updates**. If a newer version exists, **View release** opens the release page on GitHub. Select **Later** on the banner to dismiss it for this session.
+
+At startup, PikPak Rust requests the [latest version number](https://angusleung200.github.io/pikpak-rust/latest.json) from the project website at most once every 24 hours. The request contains no PikPak account or file data. Clear **Check on startup, once per day** to use manual checks only. The app never installs an update automatically.
 
 ## Browse your drive
 
@@ -214,7 +220,9 @@ PikPak Rust uses the [official PikPak CLI](https://mypikpak.com/en-US/cli) with 
 
 ### If the app cannot start the CLI
 
-If you see **Could not start the official PikPak CLI**, check the executable path. PikPak Rust uses `PIKPAK_MEDIA_CLI` when set. Otherwise it looks for `%USERPROFILE%\.pikpak\pikpak.exe` on Windows or `~/.local/bin/pikpak` on macOS and Ubuntu. It then tries `pikpak` on your `PATH`.
+If you see **Set up the PikPak CLI**, choose **Download CLI** to open the official installer page. Install the CLI, then click **Check again**. If you already have a copy, choose **Choose executable…** and select the official `pikpak` or `pikpak.exe` file. On the sign-in screen, **Choose CLI…** lets you change the selection.
+
+PikPak Rust checks the selected file before saving its path. At startup, `PIKPAK_MEDIA_CLI` takes precedence over a saved selection. With neither set, the app checks `%USERPROFILE%\.pikpak\pikpak.exe` on Windows or `~/.local/bin/pikpak` on macOS and Ubuntu. It then tries `pikpak` on your `PATH`.
 
 If you installed the CLI elsewhere, quit PikPak Rust completely, including any copy in the system tray. Replace the example CLI path below with the full path to your executable.
 
@@ -252,6 +260,8 @@ The app uses `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` when set to absolute paths. 
 
 ## Version notes
 
+Version 0.13.0 adds CLI setup and optional update checks. The [website](https://angusleung200.github.io/pikpak-rust/) and user guides are available in English, Traditional Chinese, and Simplified Chinese.
+
 Version 0.12.4 introduces a new app icon for Windows, macOS, and Ubuntu. Look for the smiling parcel and orange gear in the launcher and on the sign-in screen.
 
 Version 0.12.3 fixes some MPEG-TS streams that skipped ahead even at **1×**. Playback, seeking and previews use the corrected timing. The original cloud file stays unchanged.
@@ -268,8 +278,9 @@ The [Piko comparison and direct export review](piko-review.md) covers proposals 
 
 The [PikPak Rust icon](../assets/pikpak.svg) pairs the smiling parcel from the PikPak Windows icon with a trail of pixels that forms a rust-orange gear. PikPak Rust is an unofficial client.
 
-The [screenshot](images/pikpak-rust.png) and [16-second demo](https://angusleung200.github.io/pikpak-rust/demo.mp4) use a sample library. The demo shows playback and timeline previews on Ubuntu in version 0.8.1. The photos come from [Lorem Picsum](https://picsum.photos/images) under the [Unsplash license](https://unsplash.com/license).
+The [screenshot](images/pikpak-rust.png) and [16-second demo](https://angusleung200.github.io/pikpak-rust/demo.mp4) use a sample library. The demo shows sidebar playback, timeline previews, and the filmstrip in version 0.13.0 on Ubuntu. The photos come from [Lorem Picsum](https://picsum.photos/images) under the [Unsplash license](https://unsplash.com/license).
 
 - Folder covers by Wolfgang Lutz, Kevin Young, and Tim Marshall.
 - Video thumbnails by Andrew Ridley, Alexey Topolyanskiy, Daniel Genser, Vashishtha Jogi, Philippe Wuyts, and Andrew Coelho.
 - Sidebar photo by Roberto Nickson.
+- Additional demo photos by Tyler Wanlass, Joseph Barrientos, Christian Joudrey, Aleksandra Boguslawska, Patrick Fore, and Paul Jarvis.

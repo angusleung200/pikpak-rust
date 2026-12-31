@@ -1,6 +1,6 @@
 # PikPak Rust 0.7.0 feature comparison
 
-**English** | [中文](feature-review.zh-Hant.md) · Ubuntu · 28 December 2026
+**English** | [繁體中文](feature-review.zh-Hant.md) | [简体中文](feature-review.zh-Hans.md) · Ubuntu · 28 December 2026
 
 > This review describes version 0.7. For later changes, see [what's new in 0.8](whats-new-0.8.md) and the [current user guide](guide.md).
 

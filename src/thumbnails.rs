@@ -146,6 +146,10 @@ pub struct Thumbnails {
 }
 
 impl Thumbnails {
+    pub fn replace_cloud(&mut self, cloud: Cloud, http: Client) {
+        *self = Self::start(cloud, self.cache.root.clone(), http);
+    }
+
     pub fn start(cloud: Cloud, cache: PathBuf, http: Client) -> Self {
         Self::with_generator(cache, move |cache, frames, request| {
             thumbnail(&cloud, &http, cache, frames, request).ok()

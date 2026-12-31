@@ -2,7 +2,8 @@ import { detectDevice } from './platform.mjs';
 
 const primary = document.querySelector('#primary');
 const platform = document.querySelector('#platform');
-const zh = document.documentElement.lang === 'zh-Hant';
+const lang = document.documentElement.lang;
+const languages = document.querySelector('.language');
 const tip = document.querySelector('.install-tip');
 tip.querySelector('button').addEventListener('click', () => { tip.hidden = true; });
 
@@ -15,8 +16,12 @@ detectDevice(navigator).then(({ os, arch }) => {
   primary.querySelector('svg').replaceWith(group.querySelector('svg').cloneNode(true));
   if (!file) {
     primary.href = `#${group.id}`;
-    primary.querySelector('span').textContent = zh ? `選擇 ${system} 版本` : `Choose ${system} build`;
-    platform.textContent = zh ? '請選擇處理器類型' : 'Select your processor';
+    const prompt = {
+      en: [`Choose ${system} build`, 'Select your processor'],
+      'zh-Hant': [`選擇 ${system} 版本`, '請選擇處理器類型'],
+      'zh-Hans': [`选择 ${system} 版本`, '请选择处理器类型'],
+    };
+    [primary.querySelector('span').textContent, platform.textContent] = prompt[lang];
     return;
   }
   primary.href = file.href;
@@ -45,9 +50,14 @@ toggle.addEventListener('click', event => {
 });
 document.addEventListener('click', event => {
   if (!toggle.contains(event.target)) setMenu(false);
+  if (!languages.contains(event.target)) languages.open = false;
   if (event.target.closest('a[download]')) tip.hidden = false;
 });
 document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && languages.open) {
+    languages.open = false;
+    languages.querySelector('summary').focus();
+  }
   if (event.key === 'Escape') tip.hidden = true;
   if (event.key === 'Escape' && nav.classList.contains('open')) {
     setMenu(false);

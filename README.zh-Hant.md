@@ -10,17 +10,18 @@
 </p>
 
 <p align="center">
-  <a href="README.md" lang="en">English</a> | <strong>中文</strong>
+  <a href="README.md" lang="en">English</a> | <strong>繁體中文</strong>
 </p>
 
 <p align="center">
   <strong>非官方 PikPak 桌面用戶端</strong><br>
-  Windows · macOS · Ubuntu<br>
-  一邊瀏覽檔案，一邊在側欄播放影片。貼上連結或拖入種子檔即可新增雲端下載。
+  Windows · macOS · Ubuntu 24.04<br>
+  在側欄播放影片時，仍可瀏覽其他資料夾。貼上連結或拖入種子檔即可新增雲端下載。
 </p>
 
 <p align="center">
-  <a href="https://angusleung200.github.io/pikpak-rust/zh-Hant/">網站與下載</a> ·
+  <a href="https://angusleung200.github.io/pikpak-rust/zh-Hant/"><strong>網站與下載</strong></a> ·
+  <a href="https://angusleung200.github.io/pikpak-rust/demo.mp4">觀看 16 秒示範</a> ·
   <a href="#快速開始">快速開始</a> ·
   <a href="docs/guide.zh-Hant.md">使用指南</a> ·
   <a href="#參與開發">參與開發</a>
@@ -29,6 +30,32 @@
 ![PikPak Rust 顯示資料夾封面和六部影片，右側播放器從 0:29 繼續播放《Still Water》](docs/images/pikpak-rust.png)
 
 *[示範資料庫](docs/guide.zh-Hant.md#致謝)中的《Still Water》從 0:29 續播。按兩下影片即可開啟獨立視窗。*
+
+## 快速開始
+
+你需要一個 PikPak 帳戶。登入前，請另行安裝 [PikPak 官方命令列工具](https://mypikpak.com/en-US/cli)。桌面版套件已內置 GStreamer 播放元件。
+
+### 下載安裝套件
+
+[下載頁面](https://angusleung200.github.io/pikpak-rust/zh-Hant/)會根據瀏覽器提供的系統和處理器資料建議合適的套件。如需[自行選擇版本](https://angusleung200.github.io/pikpak-rust/zh-Hant/#downloads)，Intel 或 AMD 處理器請選 **x64**，Arm 處理器請選 **ARM64**。Mac 用戶可先查看「關於這台 Mac」，再選 **Apple 晶片** 或 **Intel**。
+
+Windows 和 macOS 版本仍在測試。Windows 執行檔未經簽署。Mac 版採用臨時簽章，未經 Apple 公證。
+
+| 選擇系統 | 安裝方式 |
+| --- | --- |
+| [Windows](https://angusleung200.github.io/pikpak-rust/zh-Hant/#pkg-windows) | 將整個 ZIP 解壓縮到新資料夾。所有 DLL 和 `runtime` 資料夾須與 `pikpak-rust.exe` 放在同一目錄。 |
+| [macOS](https://angusleung200.github.io/pikpak-rust/zh-Hant/#pkg-macos) | 開啟 DMG，將 **PikPak Rust** 拖入「應用程式」。 |
+| [Ubuntu 24.04](https://angusleung200.github.io/pikpak-rust/zh-Hant/#pkg-ubuntu) | 在應用程式中心開啟 DEB，然後選擇「安裝」。安裝時可能需要連線取得系統相依套件。 |
+
+如需其他版本或對應的 `SHA256SUMS` 校驗檔，請前往 [GitHub Releases](https://github.com/angusleung200/pikpak-rust/releases)。[套件選擇指南](docs/guide.zh-Hant.md#選擇安裝套件)列出六款套件的檔名結尾。
+
+### 首次啟動
+
+1. 開啟 PikPak Rust，選擇 **Sign in with PikPak**，再於瀏覽器授予讀取權限。
+2. 在 **My Drive** 按一下影片縮圖上的播放按鈕，播放器便會在側欄開啟。
+3. 如需管理檔案、分享或雲端下載，請在 **Account** 選擇 **Authorize file management and cloud downloads**。授權後再試一次原來的操作。
+
+如無法啟動命令列工具，請[檢查執行檔路徑](docs/guide.zh-Hant.md#無法啟動命令列工具)。如無法播放影片，請[檢查播放元件](docs/guide.zh-Hant.md#內置播放元件)。
 
 ## 主要功能
 
@@ -42,25 +69,9 @@
 - **整理檔案。** 拖到資料夾或分頁、複製貼上、預覽批次改名，或一次還原多個已刪除項目。從[本機索引](docs/guide.zh-Hant.md#分頁與本機搜尋)找出已加星號和最近加入的檔案。
 - **管理雲端檔案。** 上傳或下載整個資料夾、還原已刪除的檔案，或[只轉存分享中的指定項目](docs/guide.zh-Hant.md#檔案與分享)。
 
-## 快速開始
+## 在 Ubuntu 編譯
 
-所有平台都需要 PikPak 帳戶和 [PikPak 官方命令列工具](https://mypikpak.com/en-US/cli)。
-
-### 下載安裝套件
-
-由 0.12.2 起，Windows、macOS 和 Ubuntu 套件均內置 GStreamer。使用者無需另行安裝 GStreamer 或修改 `PATH`。PikPak 官方命令列工具仍須另行安裝。
-
-[下載頁面](https://angusleung200.github.io/pikpak-rust/zh-Hant/)會根據瀏覽器提供的系統和處理器資料建議合適的套件。你也可以[自行選擇版本](https://angusleung200.github.io/pikpak-rust/zh-Hant/#downloads)，或在[最新發佈版本](https://github.com/angusleung200/pikpak-rust/releases/latest)的 **Assets** 中依照下表選擇檔案。下載後可使用 `SHA256SUMS` 核對檔案。
-
-| 系統 | Intel 或 AMD 64 位元 | ARM64 | 安裝方式 |
-| --- | --- | --- | --- |
-| Windows | `windows-x86_64.zip` | `windows-arm64.zip` | 將整個 ZIP 解壓縮到新資料夾，保留所有 DLL 和 `runtime` 目錄，再開啟 `pikpak-rust.exe`。 |
-| macOS | `macos-x86_64.dmg` | `macos-arm64.dmg` | 開啟磁碟映像檔，將 **PikPak Rust** 拖入「應用程式」。Apple 晶片的 Mac 請選 ARM64。 |
-| Ubuntu 24.04 | `amd64.deb` | `arm64.deb` | 在應用程式中心開啟 `.deb` 套件，然後選擇「安裝」。安裝時可能需要連線取得其他系統相依套件。 |
-
-Windows 和 macOS 版本仍在測試。Windows 套件沒有發行者簽章，macOS 應用程式採用臨時簽章，未經 Apple 公證。如要為無法跳播的串流啟用 **Allow full temporary downloads**，請安裝 FFmpeg。
-
-### 在 Ubuntu 編譯
+如果已安裝 DEB 套件，請直接前往[首次啟動](#首次啟動)。
 
 請先安裝 [Rust 1.95 或更新版本](https://rustup.rs/)。
 
@@ -77,14 +88,6 @@ cargo build --release --locked
 ./target/release/pikpak-rust
 ```
 
-### 首次啟動
-
-1. 選擇 **Sign in with PikPak**，在瀏覽器中授予讀取權限。
-2. 在 **My Drive** 按一下影片縮圖上的播放按鈕，播放器便會在側欄開啟。
-3. 如需管理檔案、分享或雲端下載，請在 **Account** 選擇 **Authorize file management and cloud downloads**。如果是操作途中收到授權提示，請在授權後重試該操作。
-
-程式使用獨立的命令列工具設定。如果找不到 `pikpak`，請[指定執行檔路徑](docs/guide.zh-Hant.md#命令列工具與本機資料)。
-
 ### 選擇是否安裝到 Ubuntu 桌面
 
 直接執行程式會保留現有的桌面預設設定。安裝腳本會把 **PikPak Rust** 加入應用程式選單，並**設為目前 Ubuntu 帳戶開啟磁力連結的預設程式**。如需這兩項功能，請以目前登入桌面的使用者執行以下指令。
@@ -95,7 +98,7 @@ bash install.sh
 
 如果要在 Ubuntu amd64 或 arm64 建立 Debian 安裝套件，請在編譯完成後執行 `bash package.sh`。腳本會將 `.deb` 檔案存放在 `target/`。安裝套件後，可以自行[設定開啟磁力連結的預設程式](docs/guide.zh-Hant.md#從瀏覽器開啟磁力連結)。
 
-從原始碼編譯仍需要相符的 GStreamer 開發套件。安裝後可執行 `pikpak-rust --check-bundle`，毋須登入即可檢查 Ubuntu 套件的播放元件。詳見[內置執行環境](docs/guide.zh-Hant.md#內置播放元件)。
+安裝 Ubuntu 套件後，可執行 `pikpak-rust --check-bundle`，毋須登入即可檢查播放元件。
 
 ## 參與開發
 

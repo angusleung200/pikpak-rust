@@ -1,8 +1,24 @@
 # PikPak Rust user guide
 
-**English** | [中文](guide.zh-Hant.md)
+**English** | [繁體中文](guide.zh-Hant.md)
 
-[Quick start](../README.md#quick-start) · [Player controls](#player-controls) · [Cloud downloads](#cloud-downloads) · [Files and shares](#files-and-shares)
+[Downloads](https://angusleung200.github.io/pikpak-rust/#downloads) · [Quick start](../README.md#quick-start) · [Player controls](#player-controls) · [Cloud downloads](#cloud-downloads) · [Files and shares](#files-and-shares)
+
+## Choose a package
+
+On the computer where you plan to install PikPak Rust, open the [project website](https://angusleung200.github.io/pikpak-rust/). Check the system and processor shown by the download button. If the browser cannot identify the processor, choose it yourself.
+
+On a phone or a different computer, use [All downloads](https://angusleung200.github.io/pikpak-rust/#downloads). Match the package to the computer that will run the app. For Linux, check that you use Ubuntu 24.04. The website detects Linux but cannot confirm the distribution or version.
+
+If you download from [GitHub Releases](https://github.com/angusleung200/pikpak-rust/releases), look under **Assets** for a filename ending in the text below.
+
+| System | x64 (Intel or AMD) | ARM64 (including Apple silicon) |
+| --- | --- | --- |
+| Windows | `windows-x86_64.zip` | `windows-arm64.zip` |
+| macOS | `macos-x86_64.dmg` | `macos-arm64.dmg` |
+| Ubuntu 24.04 | `amd64.deb` | `arm64.deb` |
+
+To check your download, compare its SHA-256 hash with the line for that filename in `SHA256SUMS` from the same release. Follow the [installation and sign-in steps](../README.md#quick-start).
 
 ## Browse your drive
 
@@ -190,17 +206,40 @@ If playback fails, check that you installed the complete package for your CPU. T
 | macOS | `"/Applications/PikPak Rust.app/Contents/MacOS/pikpak-rust" --check-bundle` |
 | Ubuntu Debian package | `pikpak-rust --check-bundle` |
 
-The official PikPak CLI remains a separate requirement. Windows and macOS also need the FFmpeg executable if you opt in to full temporary downloads. See the [third-party runtime notes](../packaging/GSTREAMER.md).
+On Windows and macOS, install FFmpeg if you enable **Allow full temporary downloads** for streams that cannot seek. See the [third-party runtime notes](../packaging/GSTREAMER.md).
 
 ## CLI and local data
 
 PikPak Rust uses the [official PikPak CLI](https://mypikpak.com/en-US/cli) with its own profile. Sign in through the app even if you already use the CLI in a terminal.
 
-The app checks `PIKPAK_MEDIA_CLI` first, then the default user installation, then `pikpak` on your `PATH`. The default is `~/.local/bin/pikpak` on Ubuntu and macOS, or `%USERPROFILE%\.pikpak\pikpak.exe` on Windows. To use another location, close the app and replace the example path with the absolute path to your executable.
+### If the app cannot start the CLI
+
+If you see **Could not start the official PikPak CLI**, check the executable path. PikPak Rust uses `PIKPAK_MEDIA_CLI` when set. Otherwise it looks for `%USERPROFILE%\.pikpak\pikpak.exe` on Windows or `~/.local/bin/pikpak` on macOS and Ubuntu. It then tries `pikpak` on your `PATH`.
+
+If you installed the CLI elsewhere, quit PikPak Rust completely, including any copy in the system tray. Replace the example CLI path below with the full path to your executable.
+
+**Windows** · Open PowerShell in the folder where you extracted PikPak Rust.
+
+```powershell
+$env:PIKPAK_MEDIA_CLI = 'C:\Tools\pikpak.exe'
+.\pikpak-rust.exe
+```
+
+**macOS** · Open Terminal after you copy the app to Applications.
 
 ```bash
-PIKPAK_MEDIA_CLI=/opt/pikpak/bin/pikpak ./target/release/pikpak-rust
+PIKPAK_MEDIA_CLI="$HOME/Tools/pikpak" "/Applications/PikPak Rust.app/Contents/MacOS/pikpak-rust"
 ```
+
+**Ubuntu** · Run the installed DEB package from a terminal.
+
+```bash
+PIKPAK_MEDIA_CLI="$HOME/Tools/pikpak" pikpak-rust
+```
+
+For a local build, replace `pikpak-rust` in the Ubuntu command with `./target/release/pikpak-rust`. These examples leave your desktop launcher unchanged.
+
+### Local data
 
 | Default location | Contents |
 | --- | --- |
@@ -229,7 +268,7 @@ The [Piko comparison and direct export review](piko-review.md) covers proposals 
 
 The [PikPak Rust icon](../assets/pikpak.svg) pairs the smiling parcel from the PikPak Windows icon with a trail of pixels that forms a rust-orange gear. PikPak Rust is an unofficial client.
 
-The [screenshot](images/pikpak-rust.png) shows the running app with a sample library. The demo uses photos from [Lorem Picsum](https://picsum.photos/images) under the [Unsplash license](https://unsplash.com/license).
+The [screenshot](images/pikpak-rust.png) and [16-second demo](https://angusleung200.github.io/pikpak-rust/demo.mp4) use a sample library. The demo shows playback and timeline previews on Ubuntu in version 0.8.1. The photos come from [Lorem Picsum](https://picsum.photos/images) under the [Unsplash license](https://unsplash.com/license).
 
 - Folder covers by Wolfgang Lutz, Kevin Young, and Tim Marshall.
 - Video thumbnails by Andrew Ridley, Alexey Topolyanskiy, Daniel Genser, Vashishtha Jogi, Philippe Wuyts, and Andrew Coelho.

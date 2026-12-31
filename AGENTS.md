@@ -18,6 +18,7 @@ PikPak Rust is an unofficial desktop client for Ubuntu, macOS, and Windows. The 
 | Playback, subtitles, and quality changes | [media.rs](src/media.rs), [media/captions.rs](src/media/captions.rs), [media/quality.rs](src/media/quality.rs) |
 | Timeline previews | [workspace/timeline.rs](src/workspace/timeline.rs), [media/preview.rs](src/media/preview.rs) |
 | Library thumbnails, folder covers, and disk cache | [thumbnails.rs](src/thumbnails.rs) |
+| Bilingual website and download buttons | [page.mjs](website/page.mjs), [platform.mjs](website/public/platform.mjs), [release.mjs](website/release.mjs) |
 
 ## Preserve the existing behavior
 
@@ -30,7 +31,7 @@ PikPak Rust is an unofficial desktop client for Ubuntu, macOS, and Windows. The 
 
 ## Build and verify
 
-See [platform prerequisites](README.md#quick-start). On Windows and macOS, building from source also requires the matching GStreamer development files. The workflow installs and verifies each SDK. Check [Cargo.toml](Cargo.toml) for the Rust minimum and the matching `slint` and `slint-build` versions. Run commands from the repository root.
+See [Ubuntu build prerequisites](README.md#build-on-ubuntu). On Windows and macOS, building from source also requires the matching GStreamer development files. The workflow installs and verifies each SDK. Check [Cargo.toml](Cargo.toml) for the Rust minimum and the matching `slint` and `slint-build` versions. Run commands from the repository root.
 
 ```bash
 cargo fmt --all -- --check
@@ -55,3 +56,15 @@ Edit the app icon in [assets/pikpak.svg](assets/pikpak.svg). Run `bash packaging
 For packaging changes, build with `cargo build --release --locked` and run `bash package.sh` on Ubuntu amd64 or arm64. [install.sh](install.sh) writes to the user's desktop and changes the default magnet handler. Use a disposable desktop profile when testing it.
 
 English is the default for user documentation. Keep [README.md](README.md) and [README.zh-Hant.md](README.zh-Hant.md) in sync. Update the [English guide](docs/guide.md) and [Traditional Chinese guide](docs/guide.zh-Hant.md) together. Keep UI labels as they appear in the app and check both language links after renaming a file or heading.
+
+## Preview the website
+
+The [Pages workflow](.github/workflows/pages.yml) builds both languages from the latest stable release. The build needs all six desktop packages and `SHA256SUMS`. To preview the site locally, run these commands from the repository root.
+
+```bash
+node --test website/test.mjs
+curl -fsSL https://api.github.com/repos/angusleung200/pikpak-rust/releases/latest | node website/build.mjs
+python3 -m http.server 8000 --bind 127.0.0.1 --directory target/pages
+```
+
+Open `http://127.0.0.1:8000/` and switch to **繁體中文**. Check the download buttons and the links between each page and its guide. The READMEs link to `#pkg-windows`, `#pkg-macos`, and `#pkg-ubuntu` in both languages.

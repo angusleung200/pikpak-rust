@@ -1,8 +1,24 @@
 # PikPak Rust 使用指南
 
-[English](guide.md) | **中文**
+[English](guide.md) | **繁體中文**
 
-[快速開始](../README.zh-Hant.md#快速開始) · [播放器操作](#播放器操作) · [雲端下載](#雲端下載) · [檔案與分享](#檔案與分享)
+[下載](https://angusleung200.github.io/pikpak-rust/zh-Hant/#downloads) · [快速開始](../README.zh-Hant.md#快速開始) · [播放器操作](#播放器操作) · [雲端下載](#雲端下載) · [檔案與分享](#檔案與分享)
+
+## 選擇安裝套件
+
+在準備安裝 PikPak Rust 的電腦開啟[專案網站](https://angusleung200.github.io/pikpak-rust/zh-Hant/)，核對下載按鈕顯示的系統和處理器資料。如果瀏覽器無法識別處理器，請自行選擇。
+
+如使用手機或另一台電腦下載，請在[所有版本](https://angusleung200.github.io/pikpak-rust/zh-Hant/#downloads)中選擇適合目標電腦的套件。網站可以識別 Linux，但無法確認發行版和版本號碼。請先確認你使用的是 Ubuntu 24.04。
+
+如從 [GitHub Releases](https://github.com/angusleung200/pikpak-rust/releases) 下載，請在 **Assets** 中找出檔名結尾符合下表的套件。
+
+| 系統 | x64（Intel 或 AMD） | ARM64（包括 Apple 晶片） |
+| --- | --- | --- |
+| Windows | `windows-x86_64.zip` | `windows-arm64.zip` |
+| macOS | `macos-x86_64.dmg` | `macos-arm64.dmg` |
+| Ubuntu 24.04 | `amd64.deb` | `arm64.deb` |
+
+如要核對下載檔案，請開啟同一版本的 `SHA256SUMS`，找出相同檔名的一行，比對 SHA-256 校驗碼。然後按照[安裝和登入步驟](../README.zh-Hant.md#快速開始)操作。
 
 ## 瀏覽雲端硬碟
 
@@ -190,17 +206,40 @@ xdg-mime default io.github.PikPakMedia.Rust.desktop x-scheme-handler/magnet
 | macOS | `"/Applications/PikPak Rust.app/Contents/MacOS/pikpak-rust" --check-bundle` |
 | Ubuntu Debian 套件 | `pikpak-rust --check-bundle` |
 
-PikPak 官方命令列工具仍須另行安裝。Windows 和 macOS 如需使用完整暫存下載功能，亦須安裝 FFmpeg。參閱[第三方播放元件說明](../packaging/GSTREAMER.md)。
+在 Windows 和 macOS 上，如要為無法跳播的串流啟用 **Allow full temporary downloads**，請安裝 FFmpeg。參閱[第三方播放元件說明](../packaging/GSTREAMER.md)。
 
 ## 命令列工具與本機資料
 
 PikPak Rust 透過 [PikPak 官方命令列工具](https://mypikpak.com/en-US/cli)存取雲端硬碟，並使用獨立的設定檔。即使已在終端機登入，也需要在應用程式內登入一次。
 
-程式會先檢查 `PIKPAK_MEDIA_CLI`，然後查看預設安裝位置，最後在 `PATH` 中尋找 `pikpak`。Ubuntu 和 macOS 的預設位置是 `~/.local/bin/pikpak`，Windows 則是 `%USERPROFILE%\.pikpak\pikpak.exe`。如果執行檔在其他位置，請先關閉程式，再將範例中的路徑改為執行檔的絕對路徑。
+### 無法啟動命令列工具
+
+如果畫面顯示 **Could not start the official PikPak CLI**，請檢查執行檔路徑。程式會優先使用 `PIKPAK_MEDIA_CLI` 指定的路徑。若未設定，Windows 會檢查 `%USERPROFILE%\.pikpak\pikpak.exe`，macOS 和 Ubuntu 則會檢查 `~/.local/bin/pikpak`。如果仍找不到，程式會在 `PATH` 中尋找 `pikpak`。
+
+如命令列工具安裝在其他位置，請先完全退出 PikPak Rust，確保程式沒有在系統匣執行。將以下範例中的命令列工具路徑改為執行檔的完整路徑。
+
+**Windows** · 在解壓縮 PikPak Rust 的資料夾開啟 PowerShell。
+
+```powershell
+$env:PIKPAK_MEDIA_CLI = 'C:\Tools\pikpak.exe'
+.\pikpak-rust.exe
+```
+
+**macOS** · 將程式複製到「應用程式」後，開啟終端機。
 
 ```bash
-PIKPAK_MEDIA_CLI=/opt/pikpak/bin/pikpak ./target/release/pikpak-rust
+PIKPAK_MEDIA_CLI="$HOME/Tools/pikpak" "/Applications/PikPak Rust.app/Contents/MacOS/pikpak-rust"
 ```
+
+**Ubuntu** · 安裝 DEB 套件後，在終端機啟動程式。
+
+```bash
+PIKPAK_MEDIA_CLI="$HOME/Tools/pikpak" pikpak-rust
+```
+
+如果你自行編譯程式，請將 Ubuntu 指令末尾的 `pikpak-rust` 改為 `./target/release/pikpak-rust`。上述指令不會更改桌面啟動器的設定。
+
+### 本機資料
 
 | 預設位置 | 內容 |
 | --- | --- |
@@ -229,7 +268,7 @@ PIKPAK_MEDIA_CLI=/opt/pikpak/bin/pikpak ./target/release/pikpak-rust
 
 [PikPak Rust 圖示](../assets/pikpak.svg)沿用 PikPak Windows 版圖示的微笑包裹，並以一串漸變的像素方塊連接橙色齒輪。PikPak Rust 是非官方用戶端。
 
-[截圖](images/pikpak-rust.png)展示程式實際執行時的示範資料庫。示範照片由 [Lorem Picsum](https://picsum.photos/images) 提供，採用 [Unsplash 授權條款](https://unsplash.com/license)。
+[截圖](images/pikpak-rust.png)和 [16 秒示範影片](https://angusleung200.github.io/pikpak-rust/demo.mp4)均使用示範資料庫。影片以 Ubuntu 上的 0.8.1 版示範播放和時間軸預覽。照片由 [Lorem Picsum](https://picsum.photos/images) 提供，採用 [Unsplash 授權條款](https://unsplash.com/license)。
 
 - 資料夾封面由 Wolfgang Lutz、Kevin Young 和 Tim Marshall 拍攝。
 - 影片縮圖由 Andrew Ridley、Alexey Topolyanskiy、Daniel Genser、Vashishtha Jogi、Philippe Wuyts 和 Andrew Coelho 拍攝。

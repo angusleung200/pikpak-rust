@@ -1,0 +1,126 @@
+import { ListView } from "std-widgets.slint";
+import { Action, Icons, Glyph, Theme } from "controls.slint";
+
+export struct TransferItem {
+    id: int, name: string, upload: bool, destination: string,
+    status: string, info: string, progress: float,
+    can-cancel: bool, can-retry: bool, can-open: bool, saved: bool, failed: bool,
+}
+
+export global Transfers {
+    in property <[TransferItem]> rows;
+    in property <bool> shown;
+    in property <bool> paused;
+    in property <int> count;
+    in property <int> failed;
+    in property <int> completed;
+    in property <string> message;
+    callback show();
+    callback hide();
+    callback pause();
+    callback cancel(int);
+    callback retry(int);
+    callback clear();
+    callback open(int, bool);
+}
+
+export component TransferCenter inherits FocusScope {
+    enabled: Transfers.shown;
+    visible: Transfers.shown;
+    private property <bool> confirming;
+    changed enabled => { root.confirming = false; if self.enabled { self.focus(); } }
+    key-pressed(event) => {
+        if event.text == Key.Escape {
+            if root.confirming {root.confirming = false;} else {Transfers.hide();}
+            return accept;
+        }
+        return reject;
+    }
+    Rectangle { background: #050910c4; TouchArea { clicked => { Transfers.hide(); } } }
+    Rectangle {
+        width: min(790px,root.width - 40px); height: min(614px,root.height - 36px);
+        border-radius: 13px; background: Theme.panel; border-color: #394659; border-width: 1px;
+        TouchArea {}
+        VerticalLayout {
+            padding: 18px; spacing: 12px;
+            HorizontalLayout {
+                height: 34px; spacing: 9px;
+                Text { text: "Transfers"; color: Theme.ink; font-size: 21px; font-weight: 700; vertical-alignment: center; }
+                Text { text: Transfers.count + " unfinished   ·   " + Transfers.completed + " complete   ·   " + Transfers.failed + " failed";
+                    color: Theme.muted; font-size: 13px; horizontal-stretch: 1; vertical-alignment: center; }
+                Action { height: 34px; width: 34px; quiet: true; icon: Icons.clear; hint: "Hide transfers"; invoked => { Transfers.hide(); } }
+            }
+            HorizontalLayout {
+                height: 35px; spacing: 8px;
+                Action { label: Transfers.paused ? "Resume queue" : "Pause queue"; icon: Transfers.paused ? Icons.play : Icons.pause; available: Transfers.count > 0;
+                    on: Transfers.paused; width: 151px; invoked => { Transfers.pause(); } }
+                Action { label: "Retry failed"; icon: Icons.refresh; available: Transfers.failed > 0; width: 134px; invoked => { Transfers.retry(0); } }
+                Rectangle { horizontal-stretch: 1; }
+                Action { label: "Clear finished"; available: Transfers.rows.length > Transfers.count + Transfers.failed; width: 135px; invoked => { Transfers.clear(); } }
+                Action { label: "Cancel all"; available: Transfers.count > 0; width: 114px; invoked => { root.confirming = true; } }
+            }
+            Rectangle {
+                vertical-stretch: 1; background: Theme.base; border-radius: 9px; clip: true;
+                if Transfers.rows.length == 0: VerticalLayout {
+                    alignment: center; spacing: 9px;
+                    HorizontalLayout { alignment: center; Glyph { icon: Icons.download; tint: Theme.accent; width: 32px; height: 32px; } }
+                    Text { text: "No local transfers"; color: Theme.ink; font-size: 17px; font-weight: 600; horizontal-alignment: center; }
+                    Text { text: "Select files and choose Download, or use Upload to add local files."; color: Theme.muted; horizontal-alignment: center; }
+                }
+                ListView {
+                    width: parent.width; height: parent.height; accessible-label: "Local transfers";
+                    for job in Transfers.rows: Rectangle {
+                        height: 92px;
+                        Rectangle { height: 1px; y: parent.height - 1px; background: Theme.edge; }
+                        HorizontalLayout {
+                            padding-left: 14px; padding-right: 12px; spacing: 9px;
+                            Glyph { icon: job.upload ? Icons.upload : Icons.download; tint: Theme.accent; width: 20px; height: 20px; cross-axis-self-alignment: center; }
+                            VerticalLayout {
+                                alignment: start; padding-top: 10px; spacing: 4px; horizontal-stretch: 1;
+                                HorizontalLayout {
+                                    height: 21px; spacing: 12px;
+                                    Text { text: job.name; color: Theme.ink; font-weight: 600; horizontal-stretch: 1; overflow: elide; Tooltip { text: @markdown("\{job.name}"); } }
+                                    Text { text: job.status; color: job.failed ? #ffafa7 : job.saved ? #80d5b2 : Theme.accent; font-size: 13px; }
+                                }
+                                Text { text: "To  " + job.destination; color: Theme.muted; overflow: elide; font-size: 12px; height: 16px;
+                                    Tooltip { text: @markdown("\{job.destination}"); } }
+                                Text { text: job.info; color: job.failed ? #ffc0b6 : Theme.muted; overflow: elide; font-size: 12px; height: 16px;
+                                    Tooltip { text: @markdown("\{job.info}"); } }
+                                if job.progress >= 0 && job.progress < 1: Rectangle {
+                                    height: 4px; border-radius: 2px; background: Theme.edge;
+                                    Rectangle { x: 0; width: parent.width * job.progress; background: Theme.accent; border-radius: 2px; }
+                                }
+                            }
+                            if job.can-cancel: Action { label: "Cancel"; width: 86px; height: 34px; cross-axis-self-alignment: center; invoked => { Transfers.cancel(job.id); } }
+                            if job.can-retry: Action { label: "Retry"; width: 86px; height: 34px; cross-axis-self-alignment: center; invoked => { Transfers.retry(job.id); } }
+                            if job.can-open: Action { label: "Open"; width: 74px; height: 34px; cross-axis-self-alignment: center; invoked => { Transfers.open(job.id,false); } }
+                            if job.saved: Action { label: "Open folder"; width: 112px; height: 34px; cross-axis-self-alignment: center; invoked => { Transfers.open(job.id,true); } }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                height: 42px; spacing: 12px;
+                Text { text: Transfers.message != "" ? Transfers.message : "Transfers keep running when hidden. Speed and time appear when progress is available.";
+                    color: Transfers.message != "" ? #ffca94 : Theme.muted; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; font-size: 13px; }
+                Action { label: "Hide"; primary: true; width: 99px; height: 36px; invoked => { Transfers.hide(); } }
+            }
+        }
+    }
+    if root.confirming: Rectangle {
+        background: #050910ba;
+        TouchArea { clicked => { root.confirming = false; } }
+        Rectangle {
+            width: 416px; height: 159px; border-radius: 12px; background: Theme.panel;
+            TouchArea {}
+            VerticalLayout { padding: 18px; spacing: 9px;
+                Text { text: "Cancel all unfinished transfers?"; color: Theme.ink; font-size: 18px; font-weight: 650; }
+                Text { text: "Completed files stay in place. You can retry cancelled items."; wrap: word-wrap; color: Theme.muted; }
+                HorizontalLayout { height: 36px; spacing: 8px; alignment: end;
+                    Action { label: "Keep transfers"; invoked => { root.confirming = false; } }
+                    Action { label: "Cancel all"; primary: true; invoked => { root.confirming = false; Transfers.cancel(0); } }
+                }
+            }
+        }
+    }
+}

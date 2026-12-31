@@ -1,5 +1,8 @@
-import { ComboBox, Slider, Palette, Spinner, ListView, ScrollView } from "std-widgets.slint";
+import { CheckBox, ComboBox, Slider, Palette, ListView, ScrollView } from "std-widgets.slint";
 import { Action, Glyph, Icons, Theme } from "controls.slint";
+
+export struct BufferSpan { start: float, end: float }
+export struct TimelineFrame { available: bool, second: int, picture: image }
 
 // The inspector and each independent file window have their own transport.
 export global Transport {
@@ -8,20 +11,51 @@ export global Transport {
     in property <bool> audio-only;
     in property <bool> is-playing;
     in property <bool> source-failed;
+    in property <bool> sequential;
     in property <bool> can-previous;
     in property <bool> can-next;
     in property <bool> show-frame;
     in property <bool> loading-source;
+    in property <image> poster;
+    in property <TimelineFrame> seek-preview;
+    in property <string> read-speed;
+    out property <bool> seeking: player-status == "Seeking…";
+    in property <[BufferSpan]> buffer-spans;
+    in-out property <bool> adaptive;
+    in property <bool> auto-available;
+    callback adapt(bool);
+    in-out property <bool> film-open;
+    in-out property <int> film-index;
+    out property <int> film-count: clamp(ceil(duration / 3), 1, 60);
+    out property <int> film-second: film-at(film-index);
+    public pure function film-at(slot: int) -> int {
+        return max(0, floor(slot * duration / film-count));
+    }
+    public function shift-film(amount: int) {
+        film-index = clamp(film-index + amount, 0, film-count - 1);
+    }
+    public function toggle-film() {
+        if !audio-only && seekable {
+            film-index = clamp(round(position / duration * film-count), 0, film-count - 1);
+            film-open = !film-open;
+        }
+    }
+    public function choose-film(index: int) {
+        film-open = false;
+        seek(film-at(index));
+    }
     in property <int> buffer-percent: 100;
     in-out property <int> hover-second: -1;
-    in property <int> preview-second: -1;
-    in property <int> preview-radius: 2;
-    in property <image> preview-frame;
-    in property <bool> preview-failed;
+    in property <int> preview-version;
+    in property <int> failed-second: -1;
+    in-out property <int> preview-mode;
+    callback previews(int);
+    pure callback frame-at(int, float, int) -> TimelineFrame;
     out property <bool> loading: !source-failed && !scrubbing &&
-        (loading-source || buffer-percent < 100 || player-status == "Seeking…" || player-status == "Switching quality…");
-    out property <string> loading-text: buffer-percent < 100 ? "Buffering  " + buffer-percent + "%" :
-        player-status == "Seeking…" || player-status == "Switching quality…" ? player-status :
+        (loading-source || buffer-percent < 100 || seeking || checking);
+    out property <string> loading-text: checking ? quality-note :
+        buffer-percent < 100 ? "Buffering " + buffer-percent + "%" + (read-speed != "" ? "  ·  " + read-speed : "") :
+        seeking ? "Seeking " + format-time(display-position) + "…" :
         picture-mode ? "Loading image…" : audio-only ? "Loading audio…" : "Loading video…";
     in property <string> player-title;
     in property <string> player-status;
@@ -29,12 +63,12 @@ export global Transport {
     in-out property <bool> scrubbing;
     in-out property <float> scrub-position;
     out property <float> display-position: scrubbing ? scrub-position : position;
-    out property <bool> seekable: duration > 0 && !source-failed && !picture-mode;
+    out property <bool> seekable: duration > 0 && !sequential && !source-failed && !picture-mode;
     out property <bool> has-options: !picture-mode;
     in property <string> caption;
     in property <string> caption-name;
     in property <string> quality-note;
-    in property <bool> can-prepare;
+    in-out property <bool> allow-copy;
     in property <bool> checking;
     in property <string> resume-from;
     in property <int> next-in;
@@ -50,7 +84,6 @@ export global Transport {
     callback cancel-next();
     callback load-subtitle();
     callback clear-subtitle();
-    callback prepare-quality();
     callback cancel-quality();
     in-out property <float> saved-volume: 0.8;
     out property <int> feedback-id;
@@ -91,6 +124,18 @@ export global Transport {
             return accept;
         }
         if picture-mode { return reject; }
+        if !audio-only && (event.text == "g" || event.text == "G") {
+            if !event.repeat { toggle-film(); }
+            return accept;
+        }
+        if film-open {
+            if event.text == Key.Escape { film-open = false; return accept; }
+            if event.text == Key.Return { choose-film(film-index); return accept; }
+            if event.text == Key.LeftArrow { shift-film(-1); return accept; }
+            if event.text == Key.RightArrow { shift-film(1); return accept; }
+            if event.text == Key.Home { film-index = 0; return accept; }
+            if event.text == Key.End { film-index = film-count - 1; return accept; }
+        }
         if event.text == " " || event.text == "k" || event.text == "K" {
             if !event.repeat { toggle-play(); }
             return accept;
@@ -137,6 +182,9 @@ component SeekBar inherits Rectangle {
     private property <bool> inspecting: active && (area.has-hover || Transport.scrubbing);
     private property <int> target-second: inspecting && !Transport.audio-only ?
         floor(min(root.pointer * Transport.duration, max(0, Transport.duration - 0.05))) : -1;
+    // The picture tracks mouse-x in this render pass. Only the remote
+    // decoder waits for the controller to process the latest timestamp.
+    private property <TimelineFrame> tile: Transport.frame-at(root.target-second, Transport.duration, Transport.preview-version);
     changed target-second => { Transport.hover-second = self.target-second; }
     accessible-role: slider;
     accessible-label: "Position in seconds";
@@ -157,6 +205,10 @@ component SeekBar inherits Rectangle {
         x: 9px; y: (parent.height - self.height) / 2;
         width: max(1px, parent.width - 18px); height: root.inspecting ? 7px : 5px;
         border-radius: self.height / 2; background: #424d60;
+        for span in Transport.buffer-spans: Rectangle {
+            x: parent.width * span.start; width: parent.width * (span.end - span.start);
+            height: parent.height; border-radius: parent.border-radius; background: #8493aa;
+        }
         if root.inspecting: Rectangle {
             x: 0; width: parent.width * root.pointer;
             border-radius: parent.border-radius; background: #728099;
@@ -180,6 +232,7 @@ component SeekBar inherits Rectangle {
             } else if event.button == PointerEventButton.left {
                 if event.kind == PointerEventKind.down {
                     keys.focus();
+                    Transport.film-open = false;
                     Transport.scrub-position = root.pointer * Transport.duration;
                     Transport.scrubbing = true;
                 } else if event.kind == PointerEventKind.up && Transport.scrubbing {
@@ -193,44 +246,125 @@ component SeekBar inherits Rectangle {
         }
     }
     if root.inspecting: Rectangle {
-        private property <bool> video: !Transport.audio-only && (!Transport.preview-failed || self.nearby);
-        private property <bool> nearby: Transport.preview-second >= 0 &&
-            Transport.preview-second != root.target-second && abs(Transport.preview-second - root.target-second) <= Transport.preview-radius;
-        width: self.video ? min(202px, max(136px, root.width - 12px)) : 80px;
-        height: self.video ? (self.width - 8px) * 9 / 16 + 34px : 30px;
-        y: 4px - self.height;
-        x: clamp(rail.x + root.pointer * rail.width - self.width / 2, 0px, max(0px, root.width - self.width));
-        background: Theme.panel; border-color: Theme.accent; border-width: 1px; border-radius: 9px;
-        drop-shadow-blur: 12px; drop-shadow-offset-y: 3px; drop-shadow-color: #00000077;
+        private property <bool> video: !Transport.audio-only && root.tile.available;
+        private property <bool> nearby: self.video && root.tile.second != root.target-second;
+        private property <length> target-x: rail.x + root.pointer * rail.width;
+        private property <length> bubble-width: min(root.width, stamp.preferred-width + 20px);
+        width: self.video ? min(194px, root.width - 4px) : self.bubble-width;
+        height: self.video ? self.width * 9 / 16 + 26px : 20px;
+        x: clamp(self.target-x - self.width / 2, 0px, max(0px, root.width - self.width));
+        y: rail.y - self.height - 10px;
         if self.video: Rectangle {
-            x: 4px; y: 4px; width: parent.width - 8px; height: self.width * 9 / 16;
+            x: 0px; y: 0px; width: parent.width; height: self.width * 9 / 16;
             background: #080b12; border-radius: 6px; clip: true;
-            private property <bool> ready: Transport.preview-second == root.target-second;
-            private property <bool> has-frame: self.ready || parent.nearby;
-            if self.has-frame: Image {
-                source: Transport.preview-frame; width: parent.width; height: parent.height; image-fit: contain;
+            drop-shadow-color: #00000088; drop-shadow-blur: 10px;
+            Image {
+                source: root.tile.picture; width: parent.width; height: parent.height; image-fit: contain;
             }
-            if !self.ready && !Transport.preview-failed: Rectangle {
-                x: parent.has-frame ? parent.width - 32px : (parent.width - self.width) / 2;
-                y: parent.has-frame ? 6px : (parent.height - self.height) / 2;
-                width: parent.has-frame ? 26px : 36px; height: self.width;
-                background: #080b12ce; border-radius: self.width / 2;
-                Spinner { width: parent.width - 8px; height: self.width; indeterminate: true; }
+            Rectangle {
+                border-color: #ffffff55; border-width: 1px; border-radius: 6px;
             }
         }
-        if self.nearby: Rectangle {
-            x: 8px; y: parent.height - 58px; width: time-stamp.preferred-width + 12px;
-            height: 22px; background: #080b12e6; border-radius: 4px;
-            time-stamp := Text {
-                text: "Frame " + Transport.format-time(Transport.preview-second);
-                color: Theme.ink; font-size: 12px; vertical-alignment: center; horizontal-alignment: center;
+        bubble := Rectangle {
+            private property <bool> approximate: parent.nearby;
+            private property <length> tip: parent.target-x - parent.x;
+            private property <float> delta: Transport.scrub-position - Transport.position;
+            width: parent.bubble-width; height: 20px;
+            y: parent.height - self.height;
+            x: clamp(parent.target-x - parent.x - self.width / 2, 0px, max(0px, parent.width - self.width));
+            background: #1a1a1a; border-radius: 10px;
+            stamp := Text {
+                text: Transport.format-time(root.pointer * Transport.duration) +
+                    (Transport.scrubbing && abs(bubble.delta) >= 1 ? (bubble.delta > 0 ? "   +" : "   −") + Transport.format-time(abs(bubble.delta)) :
+                        bubble.approximate ? "   ·   Frame " + Transport.format-time(root.tile.second) : "");
+                color: white; font-size: 12px; font-weight: 550;
+                horizontal-alignment: center; vertical-alignment: center; overflow: elide;
             }
+            Path {
+                x: clamp(bubble.tip - bubble.x - 6.5px, 3px, parent.width - 16px);
+                y: parent.height - 1px; width: 13px; height: 6px;
+                viewbox-width: 13; viewbox-height: 6;
+                commands: "M0 0H13L7.5 5Q6.5 6 5.5 5Z";
+                fill: #1a1a1a;
+            }
+        }
+    }
+}
+
+component Filmstrip inherits Rectangle {
+    background: #101620f7; border-radius: 10px; border-color: #435069; border-width: 1px;
+    private property <int> visible-count: max(1, min(Transport.film-count, floor((root.width - 74px) / 118px)));
+    private property <int> start: clamp(Transport.film-index - floor(root.visible-count / 2), 0, max(0, Transport.film-count - root.visible-count));
+    private property <length> step: (self.width - 74px) / self.visible-count;
+    height: min(156px, max(106px, root.step * 9 / 16 + 57px));
+    TouchArea { }
+    Text {
+        x: 12px; y: 5px; height: 24px; width: parent.width - 52px;
+        text: "Filmstrip   ·   " + (Transport.film-index + 1) + " / " + Transport.film-count;
+        vertical-alignment: center; font-size: 13px; font-weight: 650; color: Theme.ink;
+    }
+    Action {
+        x: parent.width - 36px; y: 2px; width: 32px; height: 29px;
+        icon: Icons.clear; hint: "Close filmstrip (Esc)"; quiet: true;
+        invoked => { Transport.film-open = false; }
+    }
+    for i in 2: Action {
+        x: i == 0 ? 3px : root.width - 35px; y: 33px; width: 32px; height: root.height - 40px;
+        quiet: true; icon: i == 0 ? Icons.left : Icons.right;
+        hint: i == 0 ? "Earlier scenes" : "Later scenes";
+        available: i == 0 ? Transport.film-index > 0 : Transport.film-index < Transport.film-count - 1;
+        invoked => { Transport.shift-film((i == 0 ? -1 : 1) * root.visible-count); }
+    }
+    for i in root.visible-count: Rectangle {
+        x: 39px + i * root.step; y: 34px; height: root.height - 41px; width: root.step - 4px;
+        private property <int> slot: root.start + i;
+        private property <int> second: Transport.film-at(self.slot);
+        private property <TimelineFrame> tile: Transport.frame-at(self.second, Transport.duration, Transport.preview-version);
+        private property <bool> selected: self.slot == Transport.film-index;
+        background: self.selected ? Theme.accent : #242e3e;
+        border-radius: 6px;
+        Rectangle {
+            x: 2px; y: 2px; width: parent.width - 4px; height: parent.height - 23px;
+            border-radius: 4px; background: #080b10; clip: true;
+            private property <image> picture: parent.tile.picture;
+            if parent.tile.available: Image { source: parent.picture; width:parent.width; height:parent.height; image-fit: contain; }
+            if !parent.tile.available: Glyph { icon: Icons.video; tint: #62728a; }
         }
         Text {
-            y: parent.height - 30px; height: 30px;
-            text: Transport.format-time(root.pointer * Transport.duration);
+            y: parent.height - 21px; height: 21px; width: parent.width;
+            text: (parent.tile.available && parent.tile.second != parent.second ? "≈ " : "") + Transport.format-time(parent.second);
+            color: parent.selected ? Theme.dark : Theme.ink; font-weight: 600; font-size: 12px;
             horizontal-alignment: center; vertical-alignment: center;
-            font-size: 14px; font-weight: 700; color: Theme.ink;
+        }
+        if scrub.has-hover && !scrub.pressed && floor(scrub.mouse-x / root.step) == i: Rectangle {
+            border-width: 2px; border-color: white; border-radius: 6px;
+        }
+    }
+    scrub := TouchArea {
+        x: 37px; y: 32px; width: root.width - 74px; height: root.height - 36px;
+        private property <int> anchor;
+        private property <bool> dragged;
+        mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.pointer;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                self.anchor = Transport.film-index;
+                self.dragged = false;
+            }
+        }
+        moved => {
+            if self.pressed && abs(self.mouse-x - self.pressed-x) > 6px {
+                self.dragged = true;
+                Transport.film-index = clamp(self.anchor + round((self.pressed-x - self.mouse-x) / root.step), 0, Transport.film-count - 1);
+            }
+        }
+        scroll-event(event) => {
+            Transport.shift-film(event.delta-y + event.delta-x < 0px ? 1 : -1);
+            return accept;
+        }
+        clicked => {
+            if !self.dragged {
+                Transport.choose-film(root.start + clamp(floor(self.mouse-x / root.step), 0, root.visible-count - 1));
+            }
         }
     }
 }
@@ -272,6 +406,38 @@ component TimeLabel inherits Text {
     horizontal-alignment: center; vertical-alignment: center;
 }
 
+// Draw the indicator only while waiting. No timer runs during playback.
+component LoadingIndicator inherits Rectangle {
+    accessible-role: text;
+    accessible-label: Transport.loading-text;
+    background: #00000033;
+    Rectangle {
+        width: min(root.width - 16px, 58px + message.preferred-width);
+        height: 42px;
+        Rectangle {
+            x: 0px; y: 0px; width: 42px; height: 42px;
+            private property <float> phase: mod(animation-tick(), 2s) / 2s;
+            Path {
+                width: 42px; height: 42px;
+                viewbox-width: 42; viewbox-height: 42;
+                commands: "M21 4 A17 17 0 1 1 5.1 15";
+                stroke: white; stroke-width: 3px; stroke-line-cap: round;
+                transform-rotation: parent.phase * 720deg;
+            }
+            for i in 2: Rectangle {
+                width: 3px; height: 2px + 5px * min(1, abs(parent.phase - 0.65) * 26);
+                x: 15px + i * 9px; y: 21px - self.height / 2;
+                border-radius: 2px; background: white;
+            }
+        }
+        message := Text {
+            x: 58px; y: 0px; width: parent.width - self.x; height: parent.height;
+            text: Transport.loading-text; font-size: 14px; font-weight: 550; color: white;
+            vertical-alignment: center; wrap: word-wrap;
+        }
+    }
+}
+
 export component PlayerPane inherits FocusScope {
     private property <bool> full: Transport.fullscreen-player;
     private property <bool> compact: root.width < 720px;
@@ -290,7 +456,7 @@ export component PlayerPane inherits FocusScope {
     private property <bool> idle: false;
     private property <int> feedback: Transport.feedback-id;
     private property <bool> controls-shown: !full || !idle || !Transport.is-playing ||
-        Transport.scrubbing || options-open || Transport.player-status != "";
+        Transport.scrubbing || Transport.film-open || options-open || Transport.player-status != "";
     private property <length> inset: full ? 24px : 0px;
     private property <length> bar-height: Transport.picture-mode ? 46px : compact ? 132px : 90px;
     private property <string> title: Transport.player-title;
@@ -321,6 +487,7 @@ export component PlayerPane inherits FocusScope {
     // Space and seek keys keep their meaning after clicking another button.
     capture-key-pressed(event) => {
         root.wake();
+        if event.text == Key.Escape && Transport.film-open { Transport.film-open = false; return accept; }
         if event.text == Key.Escape && Transport.scrubbing {
             Transport.scrubbing = false; return accept;
         }
@@ -342,6 +509,9 @@ export component PlayerPane inherits FocusScope {
         x: 0; y: root.full ? 0px : 32px; width: root.width;
         height: root.full ? root.height : max(1px, root.height - self.y - root.bar-height);
         background: #06080d; clip: true; border-radius: root.full ? 0px : 9px;
+        if !Transport.show-frame && Transport.loading-source && !Transport.picture-mode: Image {
+            source: Transport.poster; image-fit: contain; width: parent.width; height: parent.height;
+        }
         if Transport.show-frame: Image {
             private property <bool> side: Transport.picture-mode && mod(root.turns, 2) != 0;
             width: (self.side ? parent.height : parent.width) * (Transport.picture-mode ? root.zoom : 1);
@@ -352,7 +522,12 @@ export component PlayerPane inherits FocusScope {
             source: Transport.frame;
             image-fit: Transport.picture-mode || Transport.fit-mode == 0 ? ImageFit.contain : Transport.fit-mode == 1 ? ImageFit.cover : ImageFit.fill;
         }
-        if Transport.caption != "" && Transport.show-frame && !Transport.source-failed: Rectangle {
+        if Transport.seeking && Transport.seek-preview.available && !Transport.scrubbing: Image {
+            source: Transport.seek-preview.picture;
+            width: parent.width; height: parent.height;
+            image-fit: Transport.fit-mode == 0 ? ImageFit.contain : Transport.fit-mode == 1 ? ImageFit.cover : ImageFit.fill;
+        }
+        if Transport.caption != "" && Transport.show-frame && !Transport.source-failed && !Transport.loading: Rectangle {
             width: min(parent.width - 20px, subtitle.preferred-width + 32px);
             height: min(parent.height * 0.45, subtitle.preferred-height + 12px);
             y: max(0px, parent.height - self.height - (root.full && root.controls-shown ? root.bar-height + 30px : 19px));
@@ -375,27 +550,7 @@ export component PlayerPane inherits FocusScope {
                 horizontal-alignment: center; color: Theme.muted; font-size: 14px;
             }
         }
-        if Transport.loading && (!flash.running || Transport.loading-source): Rectangle {
-            background: Transport.show-frame ? #05081177 : transparent;
-            accessible-role: text;
-            accessible-label: Transport.loading-text;
-            Rectangle {
-                width: min(parent.width - 16px, 238px); height: 76px; border-radius: 14px;
-                background: #151d2bf5; border-width: 1px; border-color: #364863;
-                HorizontalLayout {
-                    padding-left: 18px; padding-right: 16px; spacing: 13px;
-                    Spinner {
-                        width: 34px; height: 34px; cross-axis-self-alignment: center;
-                        indeterminate: Transport.buffer-percent == 100 || Transport.buffer-percent == 0;
-                        progress: Transport.buffer-percent / 100;
-                    }
-                    Text {
-                        text: Transport.loading-text; color: Theme.ink; font-size: 16px; font-weight: 650;
-                        vertical-alignment: center; horizontal-stretch: 1;
-                    }
-                }
-            }
-        }
+        if Transport.loading: LoadingIndicator { }
         TouchArea {
             enabled: !Transport.source-failed;
             mouse-cursor: root.controls-shown ? MouseCursor.pointer : MouseCursor.none;
@@ -418,12 +573,13 @@ export component PlayerPane inherits FocusScope {
             }
             clicked => {
                 root.focus();
-                if root.options-open { root.options-open = false; }
+                if Transport.film-open { Transport.film-open = false; }
+                else if root.options-open { root.options-open = false; }
                 else if !Transport.picture-mode { Transport.toggle-play(); }
             }
             double-clicked => { Transport.fullscreen(); }
         }
-        if !Transport.source-failed && flash.running && !Transport.scrubbing && !Transport.loading-source: Rectangle {
+        if !Transport.source-failed && flash.running && !Transport.scrubbing && !Transport.loading: Rectangle {
             width: max(60px, message.preferred-width + 32px); height: 48px;
             border-radius: 24px; background: #0b101ee8;
             message := Text {
@@ -476,6 +632,10 @@ export component PlayerPane inherits FocusScope {
             }
         }
     }
+    if Transport.film-open && Transport.seekable && !Transport.audio-only: Filmstrip {
+        x: root.inset; width: root.width - 2 * root.inset;
+        y: max(0px, controls.y - self.height - 4px);
+    }
     controls := TouchArea {
         visible: root.controls-shown;
         x: 0; width: root.width; height: root.bar-height + (root.full ? 14px : 0px);
@@ -488,7 +648,7 @@ export component PlayerPane inherits FocusScope {
         if !Transport.picture-mode: HorizontalLayout {
             x: root.inset; y: root.compact ? 87px : 39px;
             height: 44px; spacing: 4px;
-            width: root.compact ? min(146px, root.width - 184px) : 162px;
+            width: root.compact ? min(132px, root.width - 194px) : 162px;
             Action {
                 width: 40px; height: 40px; icon: Transport.audio-level == 0 ? Icons.mute : Icons.volume;
                 hint: Transport.audio-level == 0 ? "Unmute (M)" : "Mute (M)";
@@ -509,24 +669,30 @@ export component PlayerPane inherits FocusScope {
             Action { width: 42px; icon: Icons.refresh; hint: "Rotate clockwise"; invoked => { root.turns = mod(root.turns + 1,4); } }
         }
         HorizontalLayout {
-            width: !Transport.picture-mode ? 180px : 88px; spacing: 4px;
+            width: Transport.picture-mode ? 88px : Transport.audio-only ? 180px : root.compact ? 188px : 226px; spacing: 3px;
             x: parent.width - self.width - root.inset;
             y: Transport.picture-mode ? 4px : root.compact ? 89px : 41px;
             height: 40px;
+            if !Transport.picture-mode && !Transport.audio-only: Action {
+                width: root.compact ? 35px : 42px; glyph-size: 22px; quiet: true;
+                icon: "M2 4H22V20H2ZM7 4V20M17 4V20M2 9H7M2 15H7M17 9H22M17 15H22";
+                hint: "Filmstrip (G)"; on: Transport.film-open; available: Transport.seekable;
+                invoked => { root.options-open = false; root.focus(); Transport.toggle-film(); }
+            }
             if !Transport.picture-mode: Action {
-                width: 42px; icon: Icons.list; glyph-size: 21px; on: root.options-open && root.queue-open; quiet: true;
-                hint: "Playlist"; invoked => { root.options-open = !root.options-open || !root.queue-open; root.queue-open = true; }
+                width: root.compact && !Transport.audio-only && !Transport.picture-mode ? 35px : 42px; icon: Icons.list; glyph-size: 21px; on: root.options-open && root.queue-open; quiet: true;
+                hint: "Playlist"; invoked => { Transport.film-open = false; root.options-open = !root.options-open || !root.queue-open; root.queue-open = true; }
             }
             if Transport.has-options && !Transport.picture-mode: Action {
-                width: 42px; icon: Icons.sliders; glyph-size: 21px; on: root.options-open; quiet: true;
-                hint: "Playback settings"; invoked => { root.options-open = !root.options-open || root.queue-open; root.queue-open = false; }
+                width: root.compact && !Transport.audio-only && !Transport.picture-mode ? 35px : 42px; icon: Icons.sliders; glyph-size: 21px; on: root.options-open; quiet: true;
+                hint: "Playback settings"; invoked => { Transport.film-open = false; root.options-open = !root.options-open || root.queue-open; root.queue-open = false; }
             }
             Action {
-                width: 42px; icon: Icons.clear; quiet: true; glyph-size: 21px;
+                width: root.compact && !Transport.audio-only && !Transport.picture-mode ? 35px : 42px; icon: Icons.clear; quiet: true; glyph-size: 21px;
                 hint: "Close player"; invoked => { Transport.stop(); }
             }
             Action {
-                width: 42px; icon: root.full ? Icons.shrink : Icons.expand; glyph-size: 21px; quiet: true;
+                width: root.compact && !Transport.audio-only && !Transport.picture-mode ? 35px : 42px; icon: root.full ? Icons.shrink : Icons.expand; glyph-size: 21px; quiet: true;
                 hint: root.full ? "Exit full screen (Esc)" : "Full screen (F)";
                 invoked => { Transport.fullscreen(); }
             }
@@ -534,14 +700,19 @@ export component PlayerPane inherits FocusScope {
         if !Transport.picture-mode: HorizontalLayout {
             x: root.inset; y: 1px; width: parent.width - 2 * self.x; height: 34px;
             TimeLabel { text: Transport.format-time(Transport.display-position); }
-            SeekBar { }
+            if !Transport.sequential: SeekBar { }
+            if Transport.sequential: Text {
+                text: "Seeking unavailable on this stream";
+                font-size: 12px; color: Theme.muted; horizontal-stretch: 1;
+                horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+            }
             TimeLabel { text: Transport.duration > 0 ? Transport.format-time(Transport.duration) : "–:––"; }
         }
     }
     if root.options-open && Transport.has-options: Rectangle {
         x: root.width - self.width - root.inset; y: max(0px, controls.y - self.height - 6px);
         width: min(344px, root.width - 2 * root.inset);
-        height: min(controls.y - 4px, root.queue-open ? 356px : 314px + (Transport.quality-note != "" ? 92px : 0px) + (Transport.audio.length > 1 ? 43px : 0px) + (Transport.subtitles.length > 1 ? 43px : 0px));
+        height: min(controls.y - 4px, root.queue-open ? 356px : 314px + (Transport.audio-only ? 0px : 54px) + (Transport.qualities.length > 1 ? 34px : 0px) + (Transport.auto-available ? 36px : 0px) + (Transport.audio.length > 1 ? 43px : 0px) + (Transport.subtitles.length > 1 ? 43px : 0px));
         border-radius: 11px; border-width: 1px; border-color: Theme.edge; background: Theme.panel;
         TouchArea { }
         VerticalLayout {
@@ -567,7 +738,7 @@ export component PlayerPane inherits FocusScope {
                     Text { text: "Playback"; color: Theme.muted; font-size: 12px; height: 18px; }
                     HorizontalLayout {
                         height: 35px; spacing: 7px;
-                        ComboBox { width: 82px; model: ["1×","0.5×","0.75×","1.25×","1.5×","2×"]; accessible-label: "Speed";
+                        ComboBox { width: 82px; enabled: !Transport.sequential; model: ["1×","0.5×","0.75×","1.25×","1.5×","2×"]; accessible-label: "Speed";
                             current-index <=> Transport.speed-index; selected => { Transport.speed(self.current-index); } }
                         ComboBox { model: ["Auto next","Stop after item","Repeat one","Loop playlist"]; accessible-label: "Play mode";
                             current-index <=> Transport.play-mode; selected => { Transport.mode(self.current-index); } }
@@ -578,20 +749,34 @@ export component PlayerPane inherits FocusScope {
                     }
                     if Transport.qualities.length > 1: ComboBox {
                         height: 35px; model: Transport.qualities; accessible-label: "Playback quality"; current-index <=> Transport.quality-index;
-                        enabled: !Transport.checking;
                         selected => { Transport.change-quality(self.current-index); }
                     }
-                    if Transport.quality-note != "": Text {
-                        text: Transport.quality-note; color: Theme.accent; font-size: 13px; wrap: word-wrap;
+                    if Transport.auto-available: CheckBox {
+                        height: 30px; checked <=> Transport.adaptive;
+                        text: "Auto quality · up to 1080p";
+                        toggled => { Transport.adapt(self.checked); }
                     }
-                    if Transport.checking || Transport.can-prepare: HorizontalLayout {
-                        spacing: 6px; height: 34px;
-                        if Transport.can-prepare: Action { label: "Prepare copy"; primary: true; horizontal-stretch: 1; invoked => { Transport.prepare-quality(); } }
-                        Action { label: "Cancel"; horizontal-stretch: 1; invoked => { Transport.cancel-quality(); } }
+                    if Transport.checking: HorizontalLayout {
+                        height: 32px; spacing: 4px;
+                        Text {
+                            text: Transport.quality-note; color: Theme.accent; font-size: 13px;
+                            vertical-alignment: center; overflow: elide; horizontal-stretch: 1;
+                        }
+                        Action { width: 76px; label: "Cancel"; invoked => { Transport.cancel-quality(); } }
+                    }
+                    if Transport.qualities.length > 1 && !Transport.checking: CheckBox {
+                        height: 32px; text: "Allow full temporary downloads";
+                        checked <=> Transport.allow-copy;
                     }
                     if Transport.audio.length > 1: ComboBox {
                         height: 35px; model: Transport.audio; accessible-label: "Audio"; current-index <=> Transport.audio-index;
                         selected => { Transport.change-audio(self.current-index); }
+                    }
+                    if !Transport.audio-only: Text { text: "Timeline previews"; height: 18px; color: Theme.muted; font-size: 12px; }
+                    if !Transport.audio-only: ComboBox {
+                        height: 35px; enabled: !Transport.sequential; model: ["Preload and cache", "Preload in memory", "On demand"];
+                        accessible-label: "Timeline previews"; current-index <=> Transport.preview-mode;
+                        selected => { Transport.previews(self.current-index); }
                     }
                     if !Transport.audio-only: Text { text: "Subtitles"; height: 18px; color: Theme.muted; font-size: 12px; }
                     if Transport.subtitles.length > 1: ComboBox {

@@ -11,13 +11,21 @@ pub fn preview_radius(duration: f32) -> i32 {
 pub struct PreviewWorker {
     wake: mpsc::SyncSender<()>,
     target: Arc<AtomicI32>,
-    pub frames: mpsc::Receiver<(i32, Option<Pixels>)>,
+    pub frames: mpsc::Receiver<(i32, Option<Arc<Pixels>>)>,
     pub nearby: mpsc::Receiver<(i32, Pixels)>,
     stopped: Arc<AtomicBool>,
 }
 
 impl PreviewWorker {
-    pub fn start(urls: Vec<Url>) -> Self {
+    pub fn start(urls: Vec<Url>, expected: i32) -> Self {
+        Self::with_recorder(urls, expected, |_, _| {})
+    }
+
+    pub fn with_recorder(
+        urls: Vec<Url>,
+        expected: i32,
+        record: impl Fn(i32, &Pixels) + Send + 'static,
+    ) -> Self {
         let (wake, input) = mpsc::sync_channel(1);
         let (output, frames) = mpsc::channel();
         let (ahead, nearby) = mpsc::sync_channel(8);
@@ -31,7 +39,7 @@ impl PreviewWorker {
             // network handshake and decoder startup.
             let mut decoder = sources
                 .next()
-                .and_then(|url| PreviewDecoder::open(&url, cancelled.clone()).ok());
+                .and_then(|url| PreviewDecoder::open(&url, cancelled.clone(), expected).ok());
             while input.recv().is_ok() && !cancelled.load(Ordering::Acquire) {
                 let second = wanted.load(Ordering::Acquire);
                 if second < 0 {
@@ -55,14 +63,20 @@ impl PreviewWorker {
                     let Some(other) = sources.next() else {
                         break None;
                     };
-                    decoder = PreviewDecoder::open(&other, cancelled.clone()).ok();
+                    decoder = PreviewDecoder::open(&other, cancelled.clone(), expected).ok();
                 };
                 if current() {
-                    let decoded = pixels.is_some();
-                    if output.send((second, pixels)).is_err() {
+                    let pixels = pixels.map(Arc::new);
+                    if output.send((second, pixels.clone())).is_err() {
                         break;
                     }
-                    if decoded && let Some(reader) = &decoder {
+                    // Never put a disk write on the path to displaying the frame.
+                    if let Some(pixels) = pixels
+                        && current()
+                        && !cancelled.load(Ordering::Acquire)
+                        && let Some(reader) = &decoder
+                    {
+                        record(second, &pixels);
                         reader.neighbors(second, &current, &ahead);
                     }
                 }
@@ -95,10 +109,33 @@ struct PreviewDecoder {
     sink: AppSink,
     bus: gst::Bus,
     stop: Arc<AtomicBool>,
+    seeker: seeking::Seeker,
 }
 
 impl PreviewDecoder {
-    fn open(url: &Url, stop: Arc<AtomicBool>) -> Result<Self> {
+    fn open(url: &Url, stop: Arc<AtomicBool>, expected: i32) -> Result<Self> {
+        let ranged = quality::transport_stream(url);
+        let mut decoder = Self::open_source(url, stop.clone(), ranged)?;
+        let mut length = decoder.pipeline.0.query_duration::<gst::ClockTime>();
+        if length.is_none_or(|d| d.is_zero())
+            && !ranged
+            && url.scheme() == "https"
+            && !stop.load(Ordering::Acquire)
+        {
+            drop(decoder);
+            decoder = Self::open_source(url, stop, true)?;
+            length = decoder.pipeline.0.query_duration::<gst::ClockTime>();
+        }
+        if expected > 0 {
+            anyhow::ensure!(
+                length.is_some_and(|t| t.seconds().abs_diff(expected as u64) <= 2),
+                "Preview duration mismatch"
+            );
+        }
+        Ok(decoder)
+    }
+
+    fn open_source(url: &Url, stop: Arc<AtomicBool>, ranged: bool) -> Result<Self> {
         let bin = gst::parse::bin_from_description(
             "videoconvertscale add-borders=true ! video/x-raw,format=RGB,width=256,height=144,pixel-aspect-ratio=1/1 ! appsink name=preview sync=false max-buffers=1 drop=false wait-on-eos=false",
             true,
@@ -114,6 +151,10 @@ impl PreviewDecoder {
                 .property("volume", 0.0_f64)
                 .build()?,
         );
+        if ranged {
+            crate::thumbnails::attach_range_source(&pipeline.0, url.clone(), false)?
+                .context("Preview requires byte ranges")?;
+        }
         pipeline.0.set_property_from_str("flags", "video");
         // A frame-threaded decoder otherwise reads many more frames before
         // returning even the very first keyframe over a slow connection.
@@ -130,6 +171,7 @@ impl PreviewDecoder {
         }
         let bus = pipeline.0.bus().context("Preview bus unavailable")?;
         let decoder = Self {
+            seeker: seeking::Seeker::attach(&pipeline.0),
             pipeline,
             sink,
             bus,
@@ -143,10 +185,13 @@ impl PreviewDecoder {
     fn pull(&self, current: &impl Fn() -> bool) -> Result<gst::Sample> {
         let deadline = Instant::now() + Duration::from_secs(8);
         while current() && !self.stop.load(Ordering::Acquire) && Instant::now() < deadline {
-            if let Some(sample) = self
+            let sample = self
                 .sink
-                .try_pull_preroll(gst::ClockTime::from_mseconds(20))
-            {
+                .try_pull_preroll(gst::ClockTime::from_mseconds(20));
+            if self.seeker.retry(&self.pipeline.0)? {
+                continue;
+            }
+            if let Some(sample) = sample {
                 return Ok(sample);
             }
             if self
@@ -214,7 +259,8 @@ impl PreviewDecoder {
             .0
             .query_duration::<gst::ClockTime>()
             .map_or(0.0, |d| d.mseconds() as f32 / 1000.);
-        if duration >= 30.0
+        if !self.seeker.needs_preroll()
+            && duration >= 30.0
             && self
                 .pipeline
                 .0
@@ -247,10 +293,16 @@ impl PreviewDecoder {
             current() && !self.stop.load(Ordering::Acquire),
             "Preview cancelled"
         );
-        self.pipeline
-            .0
-            .seek_simple(gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE, target)?;
-        sample_pixels(&self.pull(current)?).context("Cannot decode timeline image")
+        anyhow::ensure!(
+            self.seeker.seek(&self.pipeline.0, 1.0, target),
+            "Preview seek failed"
+        );
+        let sample = self.pull(current)?;
+        anyhow::ensure!(
+            sample_second(&sample).is_some_and(|t| t.abs_diff(second) <= 1),
+            "Wrong preview position"
+        );
+        sample_pixels(&sample).context("Cannot decode timeline image")
     }
 
     fn refine(
@@ -327,7 +379,7 @@ mod tests {
             .status()
             .unwrap();
         assert!(status.success());
-        let worker = PreviewWorker::start(vec![Url::from_file_path(&file).unwrap()]);
+        let worker = PreviewWorker::start(vec![Url::from_file_path(&file).unwrap()], 80);
         worker.request(13);
         let (first, coarse) = worker.nearby.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(first, 10);

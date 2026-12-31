@@ -29,6 +29,19 @@ for arg do
     esac
 done
 
+# Emit a bounded sequence so tests can pause and cancel a running CLI process.
+if [[ -f "$root/reply-slow-transfer" && ( $1 == download || $1 == upload ) ]]; then
+    for ((index=1; index<=24; index++)); do
+        if [[ $1 == download ]]; then printf x >> "$output.part"; fi
+        printf '%s' "$index" > "$root/observed"
+        printf '{"bytes_transferred":%s,"total_bytes":24}\n' "$index"
+        sleep 0.04
+    done
+    if [[ $1 == download ]]; then mv -- "$output.part" "$output"; fi
+    printf '{}\n'
+    exit 0
+fi
+
 case "$1" in
     download)
         printf '%s' "${!#}" > "$output.part"

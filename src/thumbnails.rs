@@ -20,10 +20,13 @@ use std::sync::{
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+pub mod strip;
+
 const WIDTH: u32 = 384;
 const HEIGHT: u32 = 216;
 const BLOCK: u64 = 128 * 1024;
 const MAX_BLOCK: u64 = 512 * 1024;
+const MIN_PLAYBACK_BLOCK: u64 = 32 * 1024;
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 const FRAME_TIMEOUT: Duration = Duration::from_secs(16);
 const MAX_CACHE: u64 = 256 * 1024 * 1024;
@@ -345,10 +348,14 @@ fn hex_hash(parts: &[&str]) -> String {
 }
 
 fn load_cache(path: &Path, folder: bool) -> Option<Pixels> {
+    load_sized_cache(path, folder, (WIDTH, HEIGHT))
+}
+
+fn load_sized_cache(path: &Path, folder: bool, (width, height): (u32, u32)) -> Option<Pixels> {
     if !cache_fresh(path, folder) {
         return None;
     }
-    decode_image(&fs::read(path).ok()?, WIDTH, HEIGHT).ok()
+    decode_image(&fs::read(path).ok()?, width, height).ok()
 }
 
 #[derive(Default)]
@@ -622,7 +629,7 @@ fn thumbnail(
     }
     let candidates = cover_candidates(&request.job.entry, |id, cursor| {
         frames.metadata.run(&cancelled_request, || {
-            cloud.preview_page(id, cursor, &cancelled_request)
+            cloud.metadata_page(id, cursor, &cancelled_request)
         })
     })?;
     for entry in candidates {
@@ -786,21 +793,64 @@ struct Ranges {
     url: Url,
     deadline: Instant,
     size: u64,
-    remaining: u64,
+    remaining: Option<Arc<AtomicU64>>,
+    read_ahead: u64,
+    playback_limit: Option<u64>,
+    max_blocks: usize,
     blocks: VecDeque<(u64, Vec<u8>)>,
 }
 
 impl Ranges {
-    fn open(client: Client, url: Url, deadline: Instant) -> Result<Self> {
+    fn open(client: Client, url: Url, deadline: Instant, read_ahead: u64) -> Result<Self> {
+        Self::with_budget(
+            client,
+            url,
+            deadline,
+            read_ahead,
+            Arc::new(AtomicU64::new(MAX_BYTES)),
+        )
+    }
+
+    fn with_budget(
+        client: Client,
+        url: Url,
+        deadline: Instant,
+        read_ahead: u64,
+        remaining: Arc<AtomicU64>,
+    ) -> Result<Self> {
+        Self::start(client, url, deadline, read_ahead, Some(remaining))?
+            .context("Source does not support ranges")
+    }
+
+    // None means the server declined the initial range probe. Failures
+    // such as expired links, 5xx and malformed partial responses stay errors.
+    fn start(
+        client: Client,
+        url: Url,
+        deadline: Instant,
+        read_ahead: u64,
+        remaining: Option<Arc<AtomicU64>>,
+    ) -> Result<Option<Self>> {
+        let playback_limit = remaining.is_none().then_some(MAX_BLOCK);
         let mut ranges = Self {
             client,
             url,
             deadline,
             size: 0,
-            remaining: MAX_BYTES,
+            remaining,
+            read_ahead,
+            playback_limit,
+            max_blocks: 5,
             blocks: VecDeque::new(),
         };
-        ranges.fetch(0, BLOCK)?;
+        let initial = if playback_limit.is_some() {
+            MIN_PLAYBACK_BLOCK
+        } else {
+            BLOCK
+        };
+        if !ranges.fetch(0, initial)? {
+            return Ok(None);
+        }
         let content = &ranges.blocks[0].1;
         let first = content
             .iter()
@@ -810,33 +860,52 @@ impl Ranges {
             !content[first..].starts_with(b"#EXTM3U") && !content[first..].starts_with(b"<"),
             "Preview requires a seekable original"
         );
-        Ok(ranges)
+        Ok(Some(ranges))
     }
 
-    fn fetch(&mut self, start: u64, requested: u64) -> Result<()> {
-        let deadline = self.deadline.saturating_duration_since(Instant::now());
+    fn fetch(&mut self, start: u64, requested: u64) -> Result<bool> {
+        let remaining = self
+            .remaining
+            .as_ref()
+            .map_or(u64::MAX, |b| b.load(Ordering::Relaxed));
         let length = if self.size == 0 {
-            requested
+            requested.min(remaining)
         } else {
             requested
                 .min(self.size.saturating_sub(start))
-                .min(self.remaining)
+                .min(remaining)
         };
-        ensure!(
-            length > 0 && length <= self.remaining && !deadline.is_zero(),
-            "Preview range budget exhausted"
-        );
-        let response = self
+        ensure!(length > 0, "Preview range budget exhausted");
+        let mut request = self
             .client
             .get(self.url.clone())
             .header(
                 header::RANGE,
                 format!("bytes={start}-{}", start + length - 1),
             )
-            .header(header::ACCEPT_ENCODING, "identity")
-            .timeout(deadline.min(Duration::from_secs(5)))
+            .header(header::ACCEPT_ENCODING, "identity");
+        if self.playback_limit.is_none() {
+            let mut deadline = Duration::from_secs(5);
+            if self.remaining.is_some() {
+                deadline = deadline.min(self.deadline.saturating_duration_since(Instant::now()));
+            }
+            ensure!(!deadline.is_zero(), "Preview range budget exhausted");
+            request = request.timeout(deadline);
+        }
+        // The blocking client's timeout applies to each read. A request
+        // timeout would also cut off a response that is still making progress.
+        let began = Instant::now();
+        let response = request
             .send()
             .map_err(|_| anyhow::anyhow!("Preview range could not be read"))?;
+        if self.size == 0
+            && matches!(
+                response.status(),
+                StatusCode::OK | StatusCode::RANGE_NOT_SATISFIABLE
+            )
+        {
+            return Ok(false);
+        }
         ensure!(
             response.status() == StatusCode::PARTIAL_CONTENT,
             "Source does not support ranges"
@@ -861,10 +930,17 @@ impl Ranges {
         response.take(count + 1).read_to_end(&mut data)?;
         ensure!(data.len() as u64 == count, "Truncated preview byte range");
         self.size = size;
-        self.remaining -= count;
+        if let Some(budget) = &self.remaining {
+            budget.fetch_sub(count, Ordering::Relaxed);
+        }
+        if let Some(limit) = &mut self.playback_limit
+            && count >= MIN_PLAYBACK_BLOCK
+        {
+            *limit = playback_block_limit(count, began.elapsed());
+        }
         self.blocks.push_front((start, data));
-        self.blocks.truncate(5);
-        Ok(())
+        self.blocks.truncate(self.max_blocks);
+        Ok(true)
     }
 
     // Fetch from the actual seek offset: a small index at EOF can cost just
@@ -875,11 +951,44 @@ impl Ranges {
             .front()
             .filter(|(start, bytes)| *start + bytes.len() as u64 == position)
             .map(|(_, bytes)| bytes.len() as u64 * 2)
-            .unwrap_or(BLOCK);
+            .unwrap_or(self.read_ahead);
         sequential
             .max(needed)
-            .min(MAX_BLOCK)
+            .min(self.playback_limit.unwrap_or(MAX_BLOCK))
             .min(self.size.saturating_sub(position))
+    }
+
+    // The TS demuxer searches backwards in small steps for a keyframe.
+    // Grow the window in the direction of that search, without downloading
+    // cached bytes again. A sparse probe still starts at its exact offset.
+    fn missing_range(&self, position: u64, needed: u64) -> (u64, u64) {
+        let (mut lower, mut upper) = (0, self.size);
+        for (start, bytes) in &self.blocks {
+            if *start > position {
+                upper = upper.min(*start);
+            } else {
+                lower = lower.max(*start + bytes.len() as u64);
+            }
+        }
+        let gap = upper - position;
+        if let Some((start, bytes)) = self.blocks.front()
+            && *start == upper
+            && gap <= self.read_ahead.max(needed)
+        {
+            let budget = self
+                .remaining
+                .as_ref()
+                .map_or(u64::MAX, |b| b.load(Ordering::Relaxed));
+            let length = (2 * bytes.len() as u64)
+                .max(gap)
+                .min(self.playback_limit.unwrap_or(MAX_BLOCK))
+                .min(upper - lower)
+                .min(budget);
+            if length >= gap {
+                return (upper - length, length);
+            }
+        }
+        (position, self.next_length(position, needed).min(gap))
     }
 
     fn read(&mut self, mut position: u64, length: u32) -> Result<Vec<u8>> {
@@ -895,13 +1004,15 @@ impl Ranges {
             }) {
                 Some(index) => index,
                 None => {
-                    self.fetch(position, self.next_length(position, stop - position))?;
+                    let (start, len) = self.missing_range(position, stop - position);
+                    ensure!(self.fetch(start, len)?, "Source stopped supporting ranges");
                     0
                 }
             };
             let block = self.blocks.remove(index).unwrap();
             let start = block.0;
             let offset = (position - start) as usize;
+            ensure!(offset < block.1.len(), "Incomplete range at seek position");
             let end = block.1.len().min((stop - start) as usize);
             result.extend_from_slice(&block.1[offset..end]);
             position = start + end as u64;
@@ -909,6 +1020,12 @@ impl Ranges {
         }
         Ok(result)
     }
+}
+
+// Aim for one second of read-ahead. Tiny index probes do not reflect
+// throughput, and fast connections retain the existing 512 KiB ceiling.
+fn playback_block_limit(bytes: u64, elapsed: Duration) -> u64 {
+    ((bytes as f64 / elapsed.as_secs_f64()) as u64).clamp(MIN_PLAYBACK_BLOCK, MAX_BLOCK)
 }
 
 fn content_range(header: &str) -> Option<(u64, u64, u64)> {
@@ -923,56 +1040,92 @@ pub fn midpoint(
     cancelled: impl Fn() -> bool + Send + Sync + Clone + 'static,
 ) -> Result<Pixels> {
     let deadline = Instant::now() + FRAME_TIMEOUT;
-    let ranges = Ranges::open(client, url, deadline)?;
-    let size = ranges.size;
-    // Recognized containers can feed the video track directly. This skips
-    // generic type probes at the middle and tail, and avoids audio read-ahead.
-    let header = &ranges.blocks[0].1;
-    let container = if header.get(4..8) == Some(b"ftyp") {
-        "qtdemux name=demux demux.video_0 ! "
-    } else if header.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) {
-        "matroskademux name=demux demux.video_0 ! "
+    let stop = cancelled.clone();
+    with_video(
+        Ranges::open(client, url, deadline, BLOCK)?,
+        (WIDTH, HEIGHT),
+        cancelled,
+        |duration, seek, _| {
+            let capture = |flags| -> Result<Pixels> {
+                let (timestamp, pixels) = seek(duration / 2, flags)?;
+                ensure!(
+                    in_middle(timestamp, duration),
+                    "Decoded frame is outside the middle of the video"
+                );
+                Ok(pixels)
+            };
+            if duration >= gst::ClockTime::from_seconds(30)
+                && let Ok(frame) = capture(gst::SeekFlags::KEY_UNIT | gst::SeekFlags::SNAP_NEAREST)
+            {
+                return Ok(frame);
+            }
+            ensure!(!stop() && Instant::now() < deadline, "Preview cancelled");
+            capture(gst::SeekFlags::ACCURATE)
+        },
+    )
+}
+
+// Some HTTP transport streams are seekable only when the demuxer can
+// pull arbitrary byte offsets. Keep the same rolling buffer as the
+// thumbnail reader, without writing the stream to a temporary file.
+pub(crate) struct CachedInput(Arc<Mutex<(Ranges, u64)>>);
+impl CachedInput {
+    pub(crate) fn coverage(&self) -> Option<crate::media::buffer::Spans> {
+        let guard = self.0.try_lock().ok()?;
+        let ranges = &guard.0;
+        Some(crate::media::buffer::normalize(
+            ranges
+                .blocks
+                .iter()
+                .map(|(p, bytes)| (*p as i64, *p as i64 + bytes.len() as i64)),
+            ranges.size as i64,
+        ))
+    }
+}
+pub(crate) fn attach_range_source(
+    playbin: &gst::Element,
+    url: Url,
+    playback: bool,
+) -> Result<Option<CachedInput>> {
+    let deadline = Instant::now() + FRAME_TIMEOUT;
+    let mut ranges = if playback {
+        let Some(mut ranges) = Ranges::start(https_client()?, url, deadline, BLOCK, None)? else {
+            return Ok(None);
+        };
+        ranges.max_blocks = (crate::media::buffer::CAPACITY / MAX_BLOCK) as usize;
+        ranges
     } else {
-        ""
+        Ranges::open(https_client()?, url, deadline, BLOCK)?
     };
+    ranges.remaining = None;
+    let size = ranges.size;
     let state = Arc::new(Mutex::new((ranges, 0u64)));
-    let closed = Arc::new(AtomicBool::new(false));
-    let check = {
-        let closed = closed.clone();
-        move || closed.load(Ordering::Acquire) || cancelled() || Instant::now() >= deadline
-    };
-    let pipeline = Pipeline(gst::parse::launch(&format!(
-        "appsrc name=source ! {container}decodebin ! videoconvert ! videoscale add-borders=true ! video/x-raw,format=RGB,width={WIDTH},height={HEIGHT},pixel-aspect-ratio=1/1 ! appsink name=frames sync=false max-buffers=1 drop=true"
-    ))?);
-    let bin = pipeline
-        .0
-        .downcast_ref::<gst::Bin>()
-        .context("Preview pipeline unavailable")?;
-    // Frame threading buffers many future frames per decoder. A preview
-    // needs just one, and several independent decoders run in parallel.
-    bin.connect_deep_element_added(|_, _, element| {
-        if element
-            .factory()
-            .is_some_and(|factory| factory.name().starts_with("avdec_"))
-            && element.has_property_with_type("max-threads", i32::static_type())
-        {
-            element.set_property("max-threads", 1i32);
-        }
+    let input = CachedInput(state.clone());
+    playbin.set_property("uri", "appsrc://");
+    playbin.connect("source-setup", false, move |values| {
+        let source = values
+            .get(1)?
+            .get::<gst::Element>()
+            .ok()?
+            .downcast::<AppSrc>()
+            .ok()?;
+        set_range_callbacks(&source, state.clone(), size, || false);
+        None
     });
-    let sink = bin
-        .by_name("frames")
-        .and_then(|el| el.downcast::<AppSink>().ok())
-        .context("Preview sink unavailable")?;
-    let source = bin
-        .by_name("source")
-        .and_then(|el| el.downcast::<AppSrc>().ok())
-        .context("Preview input unavailable")?;
+    Ok(Some(input))
+}
+
+fn set_range_callbacks(
+    source: &AppSrc,
+    state: Arc<Mutex<(Ranges, u64)>>,
+    size: u64,
+    stopped: impl Fn() -> bool + Send + Sync + 'static,
+) {
     source.set_stream_type(AppStreamType::RandomAccess);
     source.set_format(gst::Format::Bytes);
     source.set_size(size as i64);
     source.set_max_bytes(MAX_BLOCK);
     let seek_state = state.clone();
-    let stopped = check.clone();
     source.set_callbacks(
         AppSrcCallbacks::builder()
             .seek_data(move |_, offset| {
@@ -999,6 +1152,17 @@ pub fn midpoint(
                         drop(state);
                         let _ = source.push_buffer(buffer);
                     }
+                    Err(_) if state.0.remaining.is_none() => {
+                        // A failed request is not the natural end of the file.
+                        // In a playlist EOS would silently advance to the next video.
+                        drop(state);
+                        gst::element_error!(
+                            source,
+                            gst::ResourceError::Read,
+                            ("Unable to read media data")
+                        );
+                        let _ = source.end_of_stream();
+                    }
                     _ => {
                         let _ = source.end_of_stream();
                     }
@@ -1006,6 +1170,68 @@ pub fn midpoint(
             })
             .build(),
     );
+}
+
+type Capture<'a> = dyn Fn(gst::ClockTime, gst::SeekFlags) -> Result<(gst::ClockTime, Pixels)> + 'a;
+
+type Scan<'a> = dyn Fn(i32, i32, &mut dyn FnMut(i32, Pixels) -> Result<()>) -> Result<()> + 'a;
+
+// Keep one demuxer, index and byte budget for all seeks in a preview job.
+fn with_video<T>(
+    ranges: Ranges,
+    (width, height): (u32, u32),
+    cancelled: impl Fn() -> bool + Send + Sync + 'static,
+    render: impl FnOnce(gst::ClockTime, &Capture<'_>, &Scan<'_>) -> Result<T>,
+) -> Result<T> {
+    let deadline = ranges.deadline;
+    let size = ranges.size;
+    // Recognized containers can feed the video track directly. This skips
+    // generic type probes at the middle and tail, and avoids audio read-ahead.
+    let header = &ranges.blocks[0].1;
+    let container = if header.get(4..8) == Some(b"ftyp") {
+        "qtdemux name=demux demux.video_0 ! "
+    } else if header.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) {
+        "matroskademux name=demux demux.video_0 ! "
+    } else {
+        ""
+    };
+    let state = Arc::new(Mutex::new((ranges, 0u64)));
+    let closed = Arc::new(AtomicBool::new(false));
+    let check = {
+        let closed = closed.clone();
+        Arc::new(move || {
+            closed.load(Ordering::Acquire) || cancelled() || Instant::now() >= deadline
+        })
+    };
+    let pipeline = Pipeline(gst::parse::launch(&format!(
+        "appsrc name=source ! {container}decodebin ! videoconvert ! videoscale add-borders=true ! video/x-raw,format=RGB,width={width},height={height},pixel-aspect-ratio=1/1 ! appsink name=frames sync=false max-buffers=1 drop=false wait-on-eos=false"
+    ))?);
+    let bin = pipeline
+        .0
+        .downcast_ref::<gst::Bin>()
+        .context("Preview pipeline unavailable")?;
+    // Frame threading buffers many future frames per decoder. A preview
+    // needs just one, and several independent decoders run in parallel.
+    bin.connect_deep_element_added(|_, _, element| {
+        if element
+            .factory()
+            .is_some_and(|factory| factory.name().starts_with("avdec_"))
+            && element.has_property_with_type("max-threads", i32::static_type())
+        {
+            element.set_property("max-threads", 1i32);
+        }
+    });
+    let sink = bin
+        .by_name("frames")
+        .and_then(|el| el.downcast::<AppSink>().ok())
+        .context("Preview sink unavailable")?;
+    let source = bin
+        .by_name("source")
+        .and_then(|el| el.downcast::<AppSrc>().ok())
+        .context("Preview input unavailable")?;
+    let seeker = crate::media::seeking::Seeker::attach(&pipeline.0);
+    let stopped = check.clone();
+    set_range_callbacks(&source, state, size, move || stopped());
     let result = (|| {
         pipeline.0.set_state(gst::State::Paused)?;
         let bus = pipeline
@@ -1013,8 +1239,13 @@ pub fn midpoint(
             .bus()
             .context("Preview message bus unavailable")?;
         let pull = || -> Result<gst::Sample> {
-            while !check() {
-                if let Some(sample) = sink.try_pull_preroll(gst::ClockTime::from_mseconds(100)) {
+            let until = Instant::now() + FRAME_TIMEOUT;
+            while !check() && Instant::now() < until {
+                let sample = sink.try_pull_preroll(gst::ClockTime::from_mseconds(100));
+                if seeker.retry(&pipeline.0)? {
+                    continue;
+                }
+                if let Some(sample) = sample {
                     return Ok(sample);
                 }
                 if bus
@@ -1032,36 +1263,70 @@ pub fn midpoint(
             .query_duration::<gst::ClockTime>()
             .filter(|time| !time.is_zero())
             .context("Video duration unavailable")?;
-        let target = duration / 2;
-        let capture = |flags| -> Result<Pixels> {
-            pipeline
-                .0
-                .seek_simple(gst::SeekFlags::FLUSH | flags, target)?;
+        let capture = |target, flags| -> Result<(gst::ClockTime, Pixels)> {
+            ensure!(!check(), "Preview cancelled");
+            if seeker.needs_preroll() {
+                ensure!(
+                    seeker.seek(&pipeline.0, 1.0, target),
+                    "Cannot seek in preview"
+                );
+            } else {
+                pipeline
+                    .0
+                    .seek_simple(gst::SeekFlags::FLUSH | flags, target)?;
+            }
             let sample = pull()?;
             let pts = sample
                 .buffer()
-                .and_then(|buffer| buffer.pts())
-                .context("Midpoint timestamp unavailable")?;
+                .and_then(|b| b.pts())
+                .context("Frame timestamp unavailable")?;
             let timestamp = sample
                 .segment()
-                .and_then(|segment| segment.downcast_ref::<gst::ClockTime>())
-                .and_then(|segment| segment.to_stream_time(pts))
+                .and_then(|s| s.downcast_ref::<gst::ClockTime>())
+                .and_then(|s| s.to_stream_time(pts))
                 .unwrap_or(pts);
-            ensure!(
-                in_middle(timestamp, duration),
-                "Decoded frame is outside the middle of the video"
-            );
-            sample_pixels(&sample).context("Midpoint frame could not be decoded")
+            let pixels = sample_pixels(&sample).context("Frame could not be decoded")?;
+            Ok((timestamp, pixels))
         };
-        // Long videos often need megabytes of intervening frames for an
-        // accurate seek. Only accept a keyframe within the same 45–55% window.
-        if duration >= gst::ClockTime::from_seconds(30)
-            && let Ok(frame) = capture(gst::SeekFlags::KEY_UNIT | gst::SeekFlags::SNAP_NEAREST)
-        {
-            return Ok(frame);
-        }
-        ensure!(!check(), "Preview cancelled");
-        capture(gst::SeekFlags::ACCURATE)
+        // A long GOP can cost several MiB to reach a single frame. Collect
+        // intervening seconds on the same connection while decoding forward.
+        let scan = |first: i32, last: i32, publish: &mut dyn FnMut(i32, Pixels) -> Result<()>| {
+            let (at, frame) = capture(
+                gst::ClockTime::from_seconds(first as u64),
+                gst::SeekFlags::ACCURATE,
+            )?;
+            let mut previous = at.seconds() as i32;
+            publish(previous, frame)?;
+            if previous >= last {
+                return Ok(());
+            }
+            pipeline.0.set_state(gst::State::Playing)?;
+            let result = (|| -> Result<()> {
+                let until = Instant::now() + FRAME_TIMEOUT;
+                while !check() && Instant::now() < until {
+                    if let Some(sample) = sink.try_pull_sample(gst::ClockTime::from_mseconds(50)) {
+                        if let Some(second) = crate::media::sample_second(&sample)
+                            && second > previous
+                            && let Some(pixels) = sample_pixels(&sample)
+                        {
+                            publish(second, pixels)?;
+                            previous = second;
+                            if second >= last {
+                                return Ok(());
+                            }
+                        }
+                    } else if sink.is_eos()
+                        || bus.pop_filtered(&[gst::MessageType::Error]).is_some()
+                    {
+                        break;
+                    }
+                }
+                bail!("Preview scan interrupted")
+            })();
+            pipeline.0.set_state(gst::State::Paused)?;
+            result
+        };
+        render(duration, &capture, &scan)
     })();
     closed.store(true, Ordering::Release);
     result
@@ -1249,12 +1514,106 @@ mod tests {
     }
 
     #[test]
+    fn playback_windows_follow_progress_and_stay_inside_the_cache_limit() {
+        let limit = playback_block_limit(MAX_BLOCK, Duration::from_millis(6400));
+        assert_eq!(limit, 80 * 1024);
+        assert_eq!(
+            playback_block_limit(BLOCK, Duration::from_millis(20)),
+            MAX_BLOCK
+        );
+        assert_eq!(
+            playback_block_limit(BLOCK, Duration::from_secs(9)),
+            MIN_PLAYBACK_BLOCK
+        );
+        let ranges = Ranges {
+            client: https_client().unwrap(),
+            url: Url::parse("https://example.invalid/video.ts").unwrap(),
+            deadline: Instant::now(),
+            size: 10 * MAX_BLOCK,
+            remaining: None,
+            read_ahead: BLOCK,
+            playback_limit: Some(limit),
+            max_blocks: 5,
+            blocks: VecDeque::from([(MAX_BLOCK, vec![0; BLOCK as usize])]),
+        };
+        assert_eq!(ranges.next_length(MAX_BLOCK + BLOCK, 4096), limit);
+        assert_eq!(
+            ranges.missing_range(MAX_BLOCK - 37_600, 18_800),
+            (MAX_BLOCK - limit, limit)
+        );
+        assert_eq!(ranges.next_length(ranges.size - 31, 4096), 31);
+    }
+
+    // Only the test client can use cleartext, on a single loopback connection.
+    fn range_probe(status: u16) -> Result<Option<Ranges>> {
+        use std::io::{BufRead, BufReader};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind(("127.0.0.1", 0))?;
+        let url = Url::parse(&format!("http://{}/sample.ts", listener.local_addr()?))?;
+        let server = thread::spawn(move || -> Result<()> {
+            let (mut stream, _) = listener.accept()?;
+            stream.set_read_timeout(Some(Duration::from_secs(3)))?;
+            let mut lines = BufReader::new(&stream).lines();
+            while let Some(Ok(line)) = lines.next() {
+                if line.is_empty() {
+                    break;
+                }
+            }
+            if status != 206 {
+                write!(
+                    stream,
+                    "HTTP/1.1 {status} Test\r\nContent-Length: 0\r\n\r\n"
+                )?;
+                return Ok(());
+            }
+            write!(
+                stream,
+                "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-32767/65536\r\nContent-Length: 32768\r\n\r\n"
+            )?;
+            // More than five seconds in total, less than two between reads.
+            for _ in 0..8 {
+                thread::sleep(Duration::from_millis(750));
+                stream.write_all(&[0x47; 4096])?;
+            }
+            Ok(())
+        });
+        let client = Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(2))
+            .build()?;
+        let result = Ranges::start(client, url, Instant::now(), BLOCK, None);
+        server.join().unwrap()?;
+        result
+    }
+
+    #[test]
+    fn only_an_ignored_or_rejected_range_allows_sequential_playback() {
+        for status in [200, 416] {
+            assert!(range_probe(status).unwrap().is_none());
+        }
+        for status in [401, 403, 404, 503] {
+            assert!(range_probe(status).is_err());
+        }
+    }
+
+    #[test]
+    #[ignore = "six-second loopback transfer with continuous progress"]
+    fn slow_foreground_range_can_outlive_the_preview_deadline() {
+        let mut ranges = range_probe(206).unwrap().unwrap();
+        assert_eq!(ranges.playback_limit, Some(MIN_PLAYBACK_BLOCK));
+        assert_eq!(ranges.read(32766, 2).unwrap(), [0x47, 0x47]);
+    }
+
+    #[test]
     fn sparse_ranges_start_at_the_requested_byte_and_grow_only_for_sequential_reads() {
         let mut ranges = Ranges {
             client: https_client().unwrap(),
             url: Url::parse("https://example.invalid/video").unwrap(),
             size: 12_893_054,
-            remaining: MAX_BYTES,
+            remaining: Some(Arc::new(AtomicU64::new(MAX_BYTES))),
+            read_ahead: BLOCK,
+            playback_limit: None,
+            max_blocks: 5,
             deadline: Instant::now(),
             blocks: VecDeque::from([(500_608, vec![1; BLOCK as usize])]),
         };
@@ -1262,9 +1621,53 @@ mod tests {
         assert_eq!(ranges.next_length(3_567_424, 65_536), BLOCK);
         assert_eq!(ranges.next_length(3_567_424, MAX_BYTES), MAX_BLOCK);
         assert_eq!(ranges.next_length(ranges.size - 3750, 3750), 3750);
+        ranges.read_ahead = 32 * 1024;
+        assert_eq!(ranges.next_length(3_567_424, 4096), 32 * 1024);
+        assert_eq!(ranges.next_length(3_567_424, 90_000), 90_000);
         ranges.blocks.push_front((500_608 + BLOCK, vec![2; 128]));
         assert_eq!(ranges.read(500_608 + BLOCK - 2, 4).unwrap(), [1, 1, 2, 2]);
-        assert_eq!(ranges.remaining, MAX_BYTES);
+        assert_eq!(
+            ranges.remaining.as_ref().unwrap().load(Ordering::Relaxed),
+            MAX_BYTES
+        );
+    }
+
+    #[test]
+    fn reverse_probes_fill_only_the_uncached_gap_and_respect_the_budget() {
+        let mut ranges = Ranges {
+            client: https_client().unwrap(),
+            url: Url::parse("https://example.invalid/video").unwrap(),
+            size: 8 * MAX_BLOCK,
+            remaining: None,
+            read_ahead: BLOCK,
+            playback_limit: None,
+            max_blocks: 5,
+            deadline: Instant::now(),
+            blocks: VecDeque::from([(MAX_BLOCK, vec![1; BLOCK as usize])]),
+        };
+        let probe = MAX_BLOCK - 37_600;
+        assert_eq!(
+            ranges.missing_range(probe, 18_800),
+            (MAX_BLOCK - 2 * BLOCK, 2 * BLOCK)
+        );
+        ranges
+            .blocks
+            .push_back((MAX_BLOCK - 90_000, vec![2; 40_000]));
+        assert_eq!(
+            ranges.missing_range(probe, 18_800),
+            (MAX_BLOCK - 50_000, 50_000)
+        );
+        ranges.remaining = Some(Arc::new(AtomicU64::new(40_000)));
+        assert_eq!(
+            ranges.missing_range(probe, 18_800),
+            (MAX_BLOCK - 40_000, 40_000)
+        );
+        ranges.remaining = Some(Arc::new(AtomicU64::new(12_000)));
+        assert_eq!(ranges.missing_range(probe, 18_800), (probe, 37_600));
+        assert_eq!(
+            ranges.missing_range(2 * MAX_BLOCK, 4096),
+            (2 * MAX_BLOCK, BLOCK)
+        );
     }
 
     #[test]
@@ -1428,6 +1831,121 @@ mod tests {
         );
         assert_eq!(content_range("bytes 0-9/*"), None);
         assert_eq!(content_range("octets 0-9/10"), None);
+    }
+
+    #[test]
+    fn saved_hover_requires_the_same_account_file_revision_and_duration() {
+        let directory = TestDirectory::new();
+        let thumbs = Thumbnails::with_generator(directory.0.clone(), |_, _, _| None);
+        let http = https_client().unwrap();
+        let original = job("film", Kind::Video);
+        let source = thumbs.strip_source(original.clone(), http.clone());
+        source.remember(180, 90, &green());
+        let read = |job: Job, duration, persist| {
+            // A non-HTTPS URL cannot open on the HTTPS-only client.
+            let offline = Url::parse("file:///synthetic.mp4").unwrap();
+            let work = thumbs.strip_source(job, http.clone()).start(
+                vec![offline],
+                duration,
+                persist,
+                true,
+            );
+            match work.frames.recv_timeout(Duration::from_secs(3)) {
+                Ok(strip::Frame::Hover(time, pixels)) => {
+                    assert!(pixels.rgb[1] > 200);
+                    Some(time)
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => None,
+                _ => panic!("unexpected preview result"),
+            }
+        };
+        assert_eq!(read(original.clone(), 180, true), Some(90));
+        assert_eq!(read(original.clone(), 180, false), None);
+        assert_eq!(read(original.clone(), 181, true), None);
+        assert_eq!(read(job("other", Kind::Video), 180, true), None);
+        let mut other = original.clone();
+        other.account = "other".into();
+        assert_eq!(read(other, 180, true), None);
+        let mut changed = original.clone();
+        changed.entry.revision = "fixture-v2".into();
+        assert_eq!(read(changed, 180, true), None);
+        thumbs.reset(Some(&original.account));
+        source.remember(180, 90, &green());
+        let mut fresh = original;
+        fresh.generation = thumbs.generation();
+        assert_eq!(read(fresh, 180, true), None);
+        assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 0);
+    }
+
+    #[test]
+    #[ignore = "requires a local 12-second HTTPS fixture with red, green and blue thirds"]
+    fn detail_scans_reuse_the_decoder_and_keep_each_frames_actual_time() {
+        gst::init().unwrap();
+        let url = Url::parse(&std::env::var("PIKPAK_TEST_FIXTURE_URL").unwrap()).unwrap();
+        let ranges = Ranges::open(
+            https_client().unwrap(),
+            url,
+            Instant::now() + FRAME_TIMEOUT,
+            BLOCK,
+        )
+        .unwrap();
+        with_video(
+            ranges,
+            (192, 108),
+            || false,
+            |_, _, scan| {
+                for (first, last) in [(7, 9), (2, 4), (10, 10)] {
+                    let mut seconds = Vec::new();
+                    scan(first, last, &mut |second, pixels| {
+                        let index = (54 * 192 + 96) * 3 + (second / 4) as usize;
+                        assert!(pixels.rgb[index] > 180);
+                        seconds.push(second);
+                        Ok(())
+                    })?;
+                    assert_eq!(seconds, (first..=last).collect::<Vec<_>>());
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+    }
+
+    #[test]
+    #[ignore = "requires a local 12-second HTTPS fixture with red, green and blue thirds"]
+    fn a_preloaded_timeline_reopens_offline_and_memory_mode_leaves_no_files() {
+        gst::init().unwrap();
+        let directory = TestDirectory::new();
+        let thumbs = Thumbnails::with_generator(directory.0.clone(), |_, _, _| None);
+        let source = thumbs.strip_source(job("film", Kind::Video), https_client().unwrap());
+        let url = Url::parse(&std::env::var("PIKPAK_TEST_FIXTURE_URL").unwrap()).unwrap();
+        let collect = |url: Url, persist| {
+            let urls = if persist {
+                vec![url]
+            } else {
+                vec![url.join("missing-low.mp4").unwrap(), url]
+            };
+            let strip = source.start(urls, 12, persist, true);
+            let mut times = Vec::new();
+            loop {
+                match strip.frames.recv_timeout(Duration::from_secs(10)) {
+                    Ok(strip::Frame::Overview(time, pixels)) => {
+                        assert_eq!((pixels.width, pixels.height), (192, 108));
+                        let center = &pixels.rgb[(54 * 192 + 96) * 3..][..3];
+                        assert!(center[(time / 4) as usize] > 180, "{time}: {center:?}");
+                        times.push(time);
+                    }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    _ => panic!("unexpected timeline preview result"),
+                }
+            }
+            times
+        };
+        let memory = collect(url.clone(), false);
+        assert_eq!(memory.len(), 12);
+        assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 0);
+        let saved = collect(url, true);
+        assert_eq!(saved, memory);
+        assert_eq!(collect(Url::parse("file:///offline").unwrap(), true), saved);
     }
 
     #[test]

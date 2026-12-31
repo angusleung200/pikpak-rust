@@ -26,10 +26,14 @@
 
 ## 主要功能
 
+- **同時瀏覽多個資料夾。** [使用分頁及本機搜尋](docs/guide.zh-Hant.md#分頁與本機搜尋)，亦可跨資料夾[檢查重複檔案](docs/guide.zh-Hant.md#檢查重複檔案)。
+- **快速尋找片段。** 按 **G** 開啟[膠片速覽](docs/guide.zh-Hant.md#速覽與播放快取)。時間軸會顯示快取範圍，也可啟用最高 1080p 的自動畫質。
 - **忘記檔名也能找到影片。** 瀏覽資料夾封面，或按[片長、解像度和副檔名篩選](docs/guide.zh-Hant.md#搜尋與排序)。
-- **跳播前先預覽畫面。** 將滑鼠游標停在時間軸上即可預覽。把 SRT 或 WebVTT 檔案拖到影片上即可載入字幕。
-- **接續上次的播放進度。** 在 **Continue watching** 選擇未看完的影片，或依資料夾的排序連續播放。可選擇 0.5 至 2 倍速。
+- **跳播前先預覽畫面。** 影片預設以 **1080p** 播放，你仍可在播放器設定選擇 **Original** 原畫。[時間軸縮圖](docs/guide.zh-Hant.md#預覽影片片段)則優先從最低可用解像度載入，並按帳戶快取。把 SRT 或 WebVTT 檔案拖到影片上即可載入字幕。
+- **接續上次的播放進度。** 在 **Continue watching** 選擇未看完的影片。跳播期間斷線，可按 [**Try again** 重試](docs/guide.zh-Hant.md#繼續播放與自動連播)。你可以依資料夾的排序連續播放，支援定位的串流可選擇 0.5 至 2 倍速。
 - **批次新增雲端下載。** 貼上多個連結或拖入 `.torrent` 檔案。確認儲存位置和重複項目後再送出。下載完成後可從通知直接開啟檔案。
+- **追蹤本機傳輸。** 在 [Transfers](docs/guide.zh-Hant.md#本機傳輸) 排隊上傳或下載多個檔案和資料夾，隨時暫停、繼續、重試失敗項目，或開啟已下載的檔案。
+- **整理檔案。** 拖到資料夾或分頁、複製貼上、預覽批次改名，或一次還原多個已刪除項目。從[本機索引](docs/guide.zh-Hant.md#分頁與本機搜尋)找出已加星號和最近加入的檔案。
 - **管理雲端檔案。** 上傳或下載整個資料夾、還原已刪除的檔案，或[只轉存分享中的指定項目](docs/guide.zh-Hant.md#檔案與分享)。
 
 ## 快速開始
@@ -38,15 +42,17 @@
 
 ### 下載安裝套件
 
-登入 GitHub 後，開啟 [Desktop builds](https://github.com/angusleung200/pikpak-rust/actions/workflows/desktop.yml?query=branch%3Amain)，選擇 `main` 分支上成功完成的工作流程。在 **Artifacts** 找到符合你作業系統和處理器的套件。檔案會保留 14 天。
+由 0.12.2 起，Windows、macOS 和 Ubuntu 套件均內置 GStreamer。使用者無需另行安裝 GStreamer 或修改 `PATH`。PikPak 官方命令列工具仍須另行安裝。
+
+開啟[最新發佈版本](https://github.com/angusleung200/pikpak-rust/releases/latest)，在 **Assets** 中依照下表的檔名結尾，選擇符合你作業系統和處理器的套件。下載後可使用 `SHA256SUMS` 核對檔案。
 
 | 系統 | Intel 或 AMD 64 位元 | ARM64 | 安裝方式 |
 | --- | --- | --- | --- |
-| Windows | `windows-x86_64.zip` | `windows-arm64.zip` | 安裝對應架構的 [MSVC GStreamer 執行環境](https://gstreamer.freedesktop.org/download/#windows)，將其 `bin` 目錄加入 `PATH`。解壓縮後開啟 `pikpak-rust.exe`。 |
-| macOS | `macos-x86_64.dmg` | `macos-arm64.dmg` | 安裝 [GStreamer 通用執行環境](https://gstreamer.freedesktop.org/download/#macos)，開啟磁碟映像檔，將 **PikPak Rust** 拖入「應用程式」。Apple 晶片的 Mac 請選 ARM64。 |
-| Ubuntu 24.04 | `amd64.deb` | `arm64.deb` | 在應用程式中心開啟 `.deb` 套件，然後選擇「安裝」。 |
+| Windows | `windows-x86_64.zip` | `windows-arm64.zip` | 將整個 ZIP 解壓縮到新資料夾，保留所有 DLL 和 `runtime` 目錄，再開啟 `pikpak-rust.exe`。 |
+| macOS | `macos-x86_64.dmg` | `macos-arm64.dmg` | 開啟磁碟映像檔，將 **PikPak Rust** 拖入「應用程式」。Apple 晶片的 Mac 請選 ARM64。 |
+| Ubuntu 24.04 | `amd64.deb` | `arm64.deb` | 在應用程式中心開啟 `.deb` 套件，然後選擇「安裝」。安裝時可能需要連線取得其他系統相依套件。 |
 
-Windows 和 macOS 版本仍在測試。Windows 套件沒有發行者簽章，macOS 應用程式採用臨時簽章，未經 Apple 公證。如需使用 **Prepare copy** 功能，請安裝 FFmpeg。
+Windows 和 macOS 版本仍在測試。Windows 套件沒有發行者簽章，macOS 應用程式採用臨時簽章，未經 Apple 公證。如要為無法跳播的串流啟用 **Allow full temporary downloads**，請安裝 FFmpeg。
 
 ### 在 Ubuntu 編譯
 
@@ -56,10 +62,10 @@ Windows 和 macOS 版本仍在測試。Windows 套件沒有發行者簽章，mac
 
 ```bash
 sudo apt update
-sudo apt install build-essential pkg-config libglib2.0-dev libfontconfig-dev \
+sudo apt install build-essential pkg-config python3 dpkg-dev libglib2.0-dev libfontconfig-dev \
 	libxkbcommon-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
 	gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
-	gstreamer1.0-libav glib-networking ca-certificates ffmpeg libnotify-bin \
+	gstreamer1.0-libav gstreamer1.0-alsa libsoup-3.0-0 glib-networking ca-certificates ffmpeg libnotify-bin \
 	desktop-file-utils xdg-utils
 cargo build --release --locked
 ./target/release/pikpak-rust
@@ -83,6 +89,8 @@ bash install.sh
 
 如果要在 Ubuntu amd64 或 arm64 建立 Debian 安裝套件，請在編譯完成後執行 `bash package.sh`。腳本會將 `.deb` 檔案存放在 `target/`。安裝套件後，可以自行[設定開啟磁力連結的預設程式](docs/guide.zh-Hant.md#從瀏覽器開啟磁力連結)。
 
+從原始碼編譯仍需要相符的 GStreamer 開發套件。安裝後可執行 `pikpak-rust --check-bundle`，毋須登入即可檢查 Ubuntu 套件的播放元件。詳見[內置執行環境](docs/guide.zh-Hant.md#內置播放元件)。
+
 ## 參與開發
 
 請先建立分支副本（Fork），再向 `main` 提交合併請求（Pull Request）。只有儲存庫擁有者能直接推送或合併變更。
@@ -96,7 +104,7 @@ cargo fmt --all -- --check
 cargo test --locked
 ```
 
-[開發指南](AGENTS.md)列出原始碼位置和媒體整合測試的執行方式。
+[開發指南](AGENTS.md)列出原始碼位置和媒體整合測試的執行方式。長關鍵影格間距的跳播測試會自行產生 HEVC 傳輸串流，需要具備 `libx265` 的 FFmpeg、GStreamer 的 `tsdemux` 及 HEVC 解碼器。
 
 如果 PikPak Rust 對你有幫助，歡迎在 GitHub 上給這個專案一顆星。
 

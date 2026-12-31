@@ -1,4 +1,5 @@
 pub mod extras;
+pub(crate) mod transfer;
 use crate::cloud::{Cloud, Entry, Kind, https_url};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use reqwest::Url;
@@ -10,6 +11,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+pub use transfer::TransferControl;
 
 #[derive(Clone)]
 pub enum Action {
@@ -40,6 +42,7 @@ pub enum Action {
         parent: String,
     },
     CancelTask(String),
+    CancelTasks(Vec<String>),
     CreateShare {
         ids: Vec<String>,
         days: i32,
@@ -92,6 +95,14 @@ impl fmt::Display for PermissionRequired {
 
 impl std::error::Error for PermissionRequired {}
 
+struct DownloadState<'a> {
+    seen: HashSet<String>,
+    count: usize,
+    transferred: u64,
+    control: &'a TransferControl,
+    progress: &'a dyn Fn(u64),
+}
+
 impl Cloud {
     pub fn authorize_management(&self) -> Result<()> {
         self.execute(
@@ -140,23 +151,51 @@ impl Cloud {
         } else {
             storage_label(&storage["total"])
         };
-        Ok(format!(
-            "{name}\n{vip_label}\nStorage: {used} used of {total}"
-        ))
+        let mut summary = format!("{name}\n{vip_label}\nStorage: {used} used of {total}");
+        if !storage["in_trash"].is_null() {
+            summary.push_str(&format!(
+                "\nIn recycle bin: {}",
+                storage_label(&storage["in_trash"])
+            ));
+        }
+        if let Some(expiry) = vip["expire_time"].as_str().and_then(|s| s.get(..10))
+            && expiry.bytes().all(|b| b.is_ascii_digit() || b == b'-')
+        {
+            summary.push_str(&format!("\nMembership expires: {expiry}"));
+        }
+        Ok(summary)
     }
 
+    #[cfg(test)]
     pub fn records(&self, section: Section, cursor: &str) -> Result<Records> {
+        self.records_filtered(section, cursor, None)
+    }
+
+    pub fn records_filtered(
+        &self,
+        section: Section,
+        cursor: &str,
+        phase: Option<&str>,
+    ) -> Result<Records> {
         let command = match section {
             Section::Tasks => "task",
             Section::Trash => "trash",
             Section::Shares => "share",
         };
-        let args = vec![
+        let mut args = vec![
             command.into(),
             "ls".into(),
             "--limit=100".into(),
             format!("--token={cursor}"),
         ];
+        if let Some(phase) = phase {
+            ensure!(
+                section == Section::Tasks
+                    && matches!(phase, "pending" | "running" | "error" | "complete"),
+                "Choose a valid task phase."
+            );
+            args.push(format!("--phase={phase}"));
+        }
         let data: Value = self.json(args)?;
         normalize_records(section, &data, cursor)
     }
@@ -218,6 +257,10 @@ impl Cloud {
                     "Cloud download added.",
                 )
             }
+            Action::CancelTasks(ids) => (
+                batch(&["task", "rm"], ids)?,
+                "Cloud download tasks removed. Existing files were kept.",
+            ),
             Action::CancelTask(id) => (
                 batch(&["task", "rm"], vec![id])?,
                 "Cloud download task removed. Existing files were kept.",
@@ -283,40 +326,19 @@ impl Cloud {
                     "Saving the share was requested. Refresh the destination folder after PikPak finishes processing.",
                 )
             }
-            Action::Upload { path, parent } => {
-                let metadata = fs::symlink_metadata(&path)
-                    .context("The selected upload could not be opened")?;
-                ensure!(
-                    metadata.is_file() || metadata.is_dir(),
-                    "Choose a regular file or folder to upload."
-                );
-                reject_upload_links(&path, 0)?;
-                let checkpoint = self.profile.join("upload-checkpoints");
-                crate::platform::directory()
-                    .recursive(true)
-                    .create(&checkpoint)?;
-                let args = vec![
-                    "upload".into(),
-                    format!("--parent={parent}"),
-                    format!("--checkpoint={}", checkpoint.display()),
-                    "--".into(),
-                    path.to_str()
-                        .ok_or_else(|| anyhow!("The upload path must be valid UTF-8."))?
-                        .into(),
-                ];
-                let bytes = self.execute(&args, Duration::from_secs(24 * 3600), true)?;
-                if let Ok(data) = serde_json::from_slice::<Value>(&bytes) {
-                    ensure!(
-                        number(&data["failed"]).unwrap_or(0.0) == 0.0,
-                        "Some files did not upload. Retry the same upload to resume from its checkpoints."
-                    );
-                }
+            action @ Action::Upload { .. } => {
+                self.transfer(&action, &TransferControl::default(), |_, _| {})?;
                 return Ok(
                     "Upload submitted. Large files can take time to finish processing in PikPak."
                         .into(),
                 );
             }
-            Action::Download { item, directory } => return self.download_tree(item, directory),
+            action @ Action::Download { .. } => {
+                let path = self
+                    .transfer(&action, &TransferControl::default(), |_, _| {})?
+                    .ok_or_else(|| anyhow!("The download destination is unavailable."))?;
+                return Ok(format!("Downloaded to {}", path.display()));
+            }
         };
         self.execute(&args, Duration::from_secs(120), true)?;
         Ok(status.into())
@@ -334,44 +356,118 @@ impl Cloud {
         .into())
     }
 
-    fn download_tree(&self, item: Entry, directory: PathBuf) -> Result<String> {
+    pub fn transfer(
+        &self,
+        action: &Action,
+        control: &TransferControl,
+        progress: impl Fn(u64, Option<u64>) + Send + Sync,
+    ) -> Result<Option<PathBuf>> {
+        control.checkpoint()?;
+        match action {
+            Action::Upload { path, parent } => {
+                let total = transfer::upload_size(path, 0, control)?;
+                progress(0, Some(total));
+                let checkpoint = self.profile.join("upload-checkpoints");
+                crate::platform::directory()
+                    .recursive(true)
+                    .create(&checkpoint)?;
+                let args = vec![
+                    "upload".into(),
+                    format!("--parent={parent}"),
+                    format!("--checkpoint={}", checkpoint.display()),
+                    "--".into(),
+                    path.to_str()
+                        .ok_or_else(|| anyhow!("The upload path must be valid UTF-8."))?
+                        .into(),
+                ];
+                let bytes = self.execute_transfer(&args, control, &|done, reported_total| {
+                    progress(
+                        done.min(total.saturating_sub(1)),
+                        reported_total.or(Some(total)),
+                    );
+                })?;
+                if let Some(data) = transfer::json_result(&bytes) {
+                    ensure!(
+                        number(&data["failed"]).unwrap_or(0.0) == 0.0,
+                        "Some files did not upload. Retry the same upload to resume from its checkpoints."
+                    );
+                }
+                control.checkpoint()?;
+                progress(total, Some(total));
+                Ok(None)
+            }
+            Action::Download { item, directory } => self
+                .download_tree(item, directory, control, &progress)
+                .map(Some),
+            _ => bail!("Choose an upload or download to transfer."),
+        }
+    }
+
+    fn download_tree(
+        &self,
+        item: &Entry,
+        directory: &Path,
+        control: &TransferControl,
+        progress: &dyn Fn(u64, Option<u64>),
+    ) -> Result<PathBuf> {
         identifier(&item.id)?;
         local_name(&item.name)?;
-        let destination = crate::platform::Destination::open(&directory)?;
+        let destination = crate::platform::Destination::open(directory)?;
         let destination_path = destination.path();
         let stage = Staging::create(destination_path)?;
         let output = stage.path.join("content");
-        let mut seen = HashSet::new();
-        let mut count = 0usize;
-        self.download_entry(&item, &output, &mut seen, &mut count, 0)?;
+        let total = if item.kind == Kind::Folder {
+            None
+        } else {
+            item.bytes
+        };
+        progress(0, total);
+        let report = |done| {
+            progress(
+                total.map_or(done, |size| done.min(size.saturating_sub(1))),
+                total,
+            );
+        };
+        let mut state = DownloadState {
+            seen: HashSet::new(),
+            count: 0,
+            transferred: 0,
+            control,
+            progress: &report,
+        };
+        self.download_entry(item, &output, 0, &mut state)?;
+        control.checkpoint()?;
         let name = publish(
             &output,
             destination_path,
             &item.name,
             item.kind == Kind::Folder,
         )?;
-        Ok(format!("Downloaded to {}", directory.join(name).display()))
+        // Resolve the pinned Linux descriptor before Destination closes its handle.
+        let saved = fs::canonicalize(destination_path.join(name))?;
+        progress(state.transferred, Some(state.transferred));
+        Ok(saved)
     }
 
     fn download_entry(
         &self,
         item: &Entry,
         output: &Path,
-        seen: &mut HashSet<String>,
-        count: &mut usize,
         depth: usize,
+        state: &mut DownloadState<'_>,
     ) -> Result<()> {
+        state.control.checkpoint()?;
         ensure!(
-            depth <= 128 && *count < 100_000,
+            depth <= 128 && state.count < 100_000,
             "This folder is too large or deeply nested to download in one operation."
         );
         identifier(&item.id)?;
         local_name(&item.name)?;
         ensure!(
-            seen.insert(item.id.clone()),
+            state.seen.insert(item.id.clone()),
             "PikPak returned a repeated item while downloading. Refresh the folder and try again."
         );
-        *count += 1;
+        state.count += 1;
         if item.kind != Kind::Folder {
             let parent = output
                 .parent()
@@ -380,11 +476,29 @@ impl Cloud {
             let downloaded = transfer.path.join("payload");
             let args = vec![
                 "download".into(),
+                "--parallel=1".into(),
                 format!("--output={}", downloaded.display()),
                 "--".into(),
                 item.id.clone(),
             ];
-            self.execute(&args, Duration::from_secs(24 * 3600), true)?;
+            let base = state.transferred;
+            self.execute_transfer(&args, state.control, &|reported, _| {
+                // A single sequential connection avoids sparse parallel output sizes.
+                // Completion is reported only after size validation and publication.
+                let observed = [downloaded.clone(), downloaded.with_extension("part")]
+                    .iter()
+                    .filter_map(|path| fs::symlink_metadata(path).ok())
+                    .filter(|meta| meta.is_file())
+                    .map(|meta| meta.len())
+                    .max()
+                    .unwrap_or(0);
+                let done = reported.max(observed);
+                let done = item
+                    .bytes
+                    .map_or(done, |total| done.min(total.saturating_sub(1)));
+                (state.progress)(base.saturating_add(done));
+            })?;
+            state.control.checkpoint()?;
             let metadata = fs::symlink_metadata(&downloaded)
                 .context("PikPak did not produce the downloaded file")?;
             ensure!(
@@ -402,17 +516,21 @@ impl Cloud {
                 .and_then(|name| name.to_str())
                 .ok_or_else(|| anyhow!("Invalid download filename."))?;
             publish(&downloaded, parent, name, false)?;
+            state.transferred = state.transferred.saturating_add(metadata.len());
+            (state.progress)(state.transferred);
             return Ok(());
         }
         crate::platform::directory().create(output)?;
         let mut cursor = String::new();
         let mut cursors = HashSet::new();
         loop {
-            let page = self.list(&item.id, "", &cursor, false, 100)?;
+            state.control.checkpoint()?;
+            let page = self.transfer_page(&item.id, &cursor, state.control)?;
+            state.control.checkpoint()?;
             for child in page.entries {
                 local_name(&child.name)?;
                 let child_path = unused_child(output, &child.name, child.kind == Kind::Folder)?;
-                self.download_entry(&child, &child_path, seen, count, depth + 1)?;
+                self.download_entry(&child, &child_path, depth + 1, state)?;
             }
             if page.next.is_empty() {
                 break;
@@ -489,18 +607,7 @@ pub(crate) fn task_url(value: &str) -> Result<()> {
         "http" | "https" => {
             url.host().is_some() && url.username().is_empty() && url.password().is_none()
         }
-        "magnet" => {
-            url.host().is_none()
-                && url.query_pairs().any(|(key, value)| {
-                    key == "xt"
-                        && (value
-                            .strip_prefix("urn:btih:")
-                            .is_some_and(|topic| !topic.trim().is_empty())
-                            || value
-                                .strip_prefix("urn:btmh:")
-                                .is_some_and(|topic| !topic.trim().is_empty()))
-                })
-        }
+        "magnet" => url.host().is_none() && url.path().is_empty() && valid_topics(&url),
         _ => false,
     };
     ensure!(
@@ -508,6 +615,35 @@ pub(crate) fn task_url(value: &str) -> Result<()> {
         "Enter a valid HTTP, HTTPS, or magnet link without embedded credentials."
     );
     Ok(())
+}
+
+// A hybrid torrent can supply both v1 and v2 topics. Validate the decoded
+// parameters but send the original link, including any tracker escaping.
+fn valid_topics(url: &Url) -> bool {
+    let mut supported = false;
+    for (_, topic) in url.query_pairs().filter(|(key, _)| key == "xt") {
+        let topic = topic.to_ascii_lowercase();
+        let valid = if let Some(hash) = topic.strip_prefix("urn:btih:") {
+            match hash.len() {
+                40 => hash.bytes().all(|b| b.is_ascii_hexdigit()),
+                32 => hash
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || matches!(b, b'2'..=b'7')),
+                _ => false,
+            }
+        } else if let Some(hash) = topic.strip_prefix("urn:btmh:") {
+            hash.len() == 68
+                && hash.starts_with("1220")
+                && hash.bytes().all(|b| b.is_ascii_hexdigit())
+        } else {
+            continue;
+        };
+        if !valid {
+            return false;
+        }
+        supported = true;
+    }
+    supported
 }
 
 fn share_id(value: &str) -> Result<String> {
@@ -681,21 +817,6 @@ fn normalize_records(section: Section, data: &Value, cursor: &str) -> Result<Rec
     Ok(Records { rows, next })
 }
 
-fn reject_upload_links(path: &Path, depth: usize) -> Result<()> {
-    ensure!(depth <= 128, "The upload folder is too deeply nested.");
-    let metadata = fs::symlink_metadata(path)?;
-    ensure!(
-        !crate::platform::is_link(&metadata) && (metadata.is_file() || metadata.is_dir()),
-        "Uploads cannot contain symbolic links or special files."
-    );
-    if metadata.is_dir() {
-        for child in fs::read_dir(path)? {
-            reject_upload_links(&child?.path(), depth + 1)?;
-        }
-    }
-    Ok(())
-}
-
 struct Staging {
     path: PathBuf,
 }
@@ -775,6 +896,52 @@ mod tests {
     use serde_json::json;
     use std::os::unix::fs::symlink;
 
+    #[test]
+    fn filtered_tasks_and_batch_removal_keep_files_and_argument_boundaries() {
+        let fake = Fake::new(json!({"task ls":{"tasks":[]}}));
+        for phase in ["pending", "running", "error", "complete"] {
+            fake.cloud
+                .records_filtered(Section::Tasks, "page", Some(phase))
+                .unwrap();
+            assert_eq!(
+                fake.calls().last().unwrap().last().unwrap(),
+                &format!("--phase={phase}")
+            );
+        }
+        fake.cloud
+            .perform(Action::CancelTasks(vec![
+                "one".into(),
+                "--delete-files".into(),
+            ]))
+            .unwrap();
+        assert_eq!(
+            fake.calls().last().unwrap(),
+            &["task", "rm", "--", "one", "--delete-files"]
+        );
+        let before = fake.calls().len();
+        assert!(
+            fake.cloud
+                .records_filtered(Section::Tasks, "", Some("invalid"))
+                .is_err()
+        );
+        assert!(fake.cloud.perform(Action::CancelTasks(vec![])).is_err());
+        assert_eq!(fake.calls().len(), before);
+    }
+
+    #[test]
+    fn batch_restore_uses_one_command_and_preserves_argument_boundaries() {
+        let fake = Fake::new(json!({}));
+        fake.cloud
+            .perform(Action::Restore(vec!["first".into(), "--second".into()]))
+            .unwrap();
+        assert_eq!(
+            fake.calls(),
+            [vec!["trash", "restore", "--", "first", "--second"]]
+        );
+        assert!(fake.cloud.perform(Action::Restore(vec![])).is_err());
+        assert_eq!(fake.calls().len(), 1);
+    }
+
     struct Fake {
         root: Staging,
         cloud: Cloud,
@@ -833,6 +1000,173 @@ mod tests {
         }
     }
 
+    fn slow_transfer() -> Fake {
+        Fake::new(json!({"slow-transfer": true}))
+    }
+
+    fn wait_started(fake: &Fake) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while !fake.root.path.join("observed").exists() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "transfer did not start"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn active_transfer_pauses_resumes_and_returns_the_published_path() {
+        let fake = slow_transfer();
+        let directory = fake.destination();
+        fs::write(directory.join("same.txt"), "existing").unwrap();
+        let control = TransferControl::default();
+        let observations = std::sync::Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| {
+                fake.cloud.transfer(
+                    &Action::Download {
+                        item: entry("file", "same.txt", Kind::File),
+                        directory: directory.clone(),
+                    },
+                    &control,
+                    |bytes, total| observations.lock().unwrap().push((bytes, total)),
+                )
+            });
+            wait_started(&fake);
+            control.set_paused(true);
+            std::thread::sleep(Duration::from_millis(200));
+            let observed = fs::read(fake.root.path.join("observed")).unwrap();
+            std::thread::sleep(Duration::from_millis(160));
+            assert_eq!(fs::read(fake.root.path.join("observed")).unwrap(), observed);
+            control.set_paused(false);
+            let saved = worker.join().unwrap().unwrap().unwrap();
+            assert!(saved.is_absolute());
+            assert_eq!(saved, directory.join("same (1).txt"));
+            assert_eq!(fs::read(saved).unwrap().len(), 24);
+        });
+        let observations = observations.into_inner().unwrap();
+        assert!(
+            observations
+                .iter()
+                .any(|(bytes, _)| *bytes > 0 && *bytes < 24)
+        );
+        assert_eq!(observations.last(), Some(&(24, Some(24))));
+        assert_eq!(
+            fs::read_to_string(directory.join("same.txt")).unwrap(),
+            "existing"
+        );
+    }
+
+    #[test]
+    fn cancelling_a_paused_transfer_removes_its_unpublished_files() {
+        let fake = slow_transfer();
+        let directory = fake.destination();
+        let control = TransferControl::default();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let result = fake.cloud.transfer(
+                    &Action::Download {
+                        item: entry("file", "cancel.txt", Kind::File),
+                        directory: directory.clone(),
+                    },
+                    &control,
+                    |_, _| {},
+                );
+                sender.send(result).unwrap();
+            });
+            wait_started(&fake);
+            control.set_paused(true);
+            std::thread::sleep(Duration::from_millis(160));
+            control.cancel();
+            let result = receiver.recv_timeout(Duration::from_secs(2)).unwrap();
+            assert!(result.unwrap_err().to_string().contains("cancelled"));
+        });
+        assert_eq!(fs::read_dir(directory).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn upload_reports_cli_byte_counters_and_cancel_before_start_does_nothing() {
+        let fake = slow_transfer();
+        let path = fake.root.path.join("upload.bin");
+        fs::write(&path, [0u8; 24]).unwrap();
+        let action = Action::Upload {
+            path,
+            parent: String::new(),
+        };
+        let observations = std::sync::Mutex::new(Vec::new());
+        assert!(
+            fake.cloud
+                .transfer(&action, &TransferControl::default(), |bytes, total| {
+                    observations.lock().unwrap().push((bytes, total));
+                })
+                .unwrap()
+                .is_none()
+        );
+        let observations = observations.into_inner().unwrap();
+        assert!(
+            observations
+                .iter()
+                .any(|(bytes, _)| *bytes > 0 && *bytes < 24)
+        );
+        assert_eq!(observations.last(), Some(&(24, Some(24))));
+        let cancelled = TransferControl::default();
+        cancelled.cancel();
+        assert!(
+            fake.cloud
+                .transfer(&action, &cancelled, |_, _| panic!(
+                    "cancelled transfer reported progress"
+                ))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn transfer_errors_survive_json_progress_lines() {
+        let fake = Fake::new(json!({}));
+        let path = fake.root.path.join("upload.bin");
+        fs::write(&path, [0u8; 24]).unwrap();
+        fs::write(
+            fake.root.path.join("reply-upload --parent="),
+            b"{\"uploaded_bytes\":12}\n{\"failed\":1}\n",
+        )
+        .unwrap();
+        let result = fake.cloud.transfer(
+            &Action::Upload {
+                path,
+                parent: String::new(),
+            },
+            &TransferControl::default(),
+            |_, _| {},
+        );
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Some files did not upload")
+        );
+        fs::write(
+            fake.root.path.join("error"),
+            b"{\"downloaded_bytes\":0}\n{\"error\":{\"code\":\"PERMISSION_DENIED\"}}\n",
+        )
+        .unwrap();
+        let result = fake.cloud.transfer(
+            &Action::Download {
+                item: entry("file", "file.txt", Kind::File),
+                directory: fake.destination(),
+            },
+            &TransferControl::default(),
+            |_, _| {},
+        );
+        assert!(
+            result
+                .unwrap_err()
+                .downcast_ref::<PermissionRequired>()
+                .is_some()
+        );
+    }
+
     #[test]
     fn share_selection_is_explicit_and_empty_never_means_all() {
         let fake = Fake::new(json!({
@@ -878,9 +1212,11 @@ mod tests {
             name: name.into(),
             kind,
             revision: String::new(),
+            content_hash: None,
             size: String::new(),
             bytes: None,
             modified: None,
+            created: None,
             starred: false,
             seconds: 0,
             height: 0,
@@ -1000,6 +1336,81 @@ mod tests {
     }
 
     #[test]
+    fn magnet_topics_require_complete_supported_hashes() {
+        let hex = "0123456789ABCDEF0123456789ABCDEF01234567";
+        let base32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        let v2 = format!("1220{}", "ABCDEF0123456789".repeat(4));
+        for topic in [
+            format!("urn:btih:{hex}"),
+            format!("urn:btih:{base32}"),
+            format!("URN:BTIH:{}", base32.to_ascii_lowercase()),
+            format!("urn:btmh:{v2}"),
+            format!("urn%3Abtih%3A{hex}"),
+        ] {
+            let link = format!("magnet:?xt={topic}&dn=Demo%20clip&tr=https%3A%2F%2Fexample.org");
+            assert!(task_url(&link).is_ok(), "{link}");
+            assert_eq!(incoming_magnet(&link).unwrap(), link);
+        }
+        let hybrid = format!("magnet:?xt=urn:btih:{hex}&xt=urn:btmh:{v2}");
+        assert!(task_url(&hybrid).is_ok());
+        for topic in [
+            "urn:btih:x".to_owned(),
+            "urn:btih:abcd".to_owned(),
+            format!("urn:btih:{}", "0".repeat(39)),
+            format!("urn:btih:{}", "0".repeat(41)),
+            format!("urn:btih:{}g", "0".repeat(39)),
+            format!("urn:btih:{}1", "A".repeat(31)),
+            format!("urn:btih:{}", "A".repeat(31)),
+            format!("urn:btmh:1220{}", "a".repeat(63)),
+            format!("urn:btmh:1220{}", "a".repeat(65)),
+            format!("urn:btmh:1120{}", "a".repeat(64)),
+            format!("urn:btmh:1220{}z", "a".repeat(63)),
+            "urn:btih:%20".to_owned(),
+            "urn:btih:%ZZ".to_owned(),
+        ] {
+            let link = format!("magnet:?xt={topic}");
+            assert!(task_url(&link).is_err(), "{link}");
+            assert!(incoming_magnet(&link).is_err(), "{link}");
+        }
+        assert!(task_url(&format!("magnet:invalid?xt=urn:btih:{hex}")).is_err());
+        assert!(task_url(&format!("magnet:?xt=urn:btih:{hex}&xt=urn:btih:x")).is_err());
+    }
+
+    #[test]
+    fn invalid_magnets_never_reach_single_or_batch_cli_submission() {
+        let fake = Fake::new(json!({}));
+        let invalid = ["magnet:?xt=urn:btih:x", "magnet:?xt=urn:btmh:x"];
+        for link in invalid {
+            assert!(
+                fake.cloud
+                    .perform(Action::AddTask {
+                        url: link.into(),
+                        parent: String::new(),
+                    })
+                    .is_err()
+            );
+        }
+        let added = fake
+            .cloud
+            .add_batch(invalid.iter().map(|s| (*s).to_owned()).collect(), "");
+        assert_eq!(added.accepted, 0);
+        assert_eq!(added.failed, invalid);
+        assert!(fake.calls().is_empty());
+        let valid = "magnet:?xt=urn%3Abtih%3A0123456789ABCDEF0123456789ABCDEF01234567&dn=Demo%20clip&tr=https%3A%2F%2Fexample.org";
+        fake.cloud
+            .perform(Action::AddTask {
+                url: valid.into(),
+                parent: String::new(),
+            })
+            .unwrap();
+        let added = fake.cloud.add_batch(vec![valid.into()], "");
+        assert_eq!(added.accepted, 1);
+        let calls = fake.calls();
+        assert_eq!(calls.len(), 2);
+        assert!(calls.iter().all(|call| call.last().unwrap() == valid));
+    }
+
+    #[test]
     fn task_urls_and_share_links_are_validated_before_the_cli_runs() {
         let fake = Fake::new(json!({}));
         for url in [
@@ -1042,6 +1453,23 @@ mod tests {
             })
             .unwrap();
         assert_eq!(fake.calls().len(), 1);
+    }
+
+    #[test]
+    fn quota_errors_are_distinct_from_authorization_requests() {
+        for (code, status, hint) in [
+            ("CONNECTED_APPS_QUOTA_EXCEEDED", 403, "Connected Apps"),
+            ("TRANSFER_QUOTA_EXCEEDED", 403, "transfer quota"),
+            ("TASK_DAILY_CREATE_LIMIT", 403, "Daily cloud"),
+            ("FILE_SPACE_NOT_ENOUGH", 403, "free space"),
+            ("UNSPECIFIED", 429, "rate limiting"),
+        ] {
+            let fake = Fake::new(json!({"error":{"code":code,"status":status,"reason":"private"}}));
+            let error = fake.cloud.records(Section::Tasks, "").err().unwrap();
+            assert!(!error.is::<PermissionRequired>());
+            assert!(error.to_string().contains(hint));
+            assert!(!error.to_string().contains("private"));
+        }
     }
 
     #[test]

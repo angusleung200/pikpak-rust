@@ -12,8 +12,28 @@ if [[ ! -x "$binary" ]]; then
     exit 1
 fi
 
-install -Dm755 "$binary" "$app_dir/pikpak-rust"
-install -Dm755 "$project_dir/launch.sh" "$app_dir/launch.sh"
+install -d "$app_dir"
+stage=$(mktemp -d "$app_dir/.install.XXXXXXXX")
+trap 'find "$stage" -depth -delete' EXIT
+install -m755 "$binary" "$stage/pikpak-rust"
+install -m755 "$project_dir/launch.sh" "$stage/launch.sh"
+args=(linux --binary "$stage/pikpak-rust" --dest "$stage/runtime")
+if [[ -n ${PIKPAK_GST_PREFIX:-} ]]; then args+=(--sdk "$PIKPAK_GST_PREFIX"); fi
+LC_ALL=C python3 "$project_dir/packaging/bundle.py" "${args[@]}"
+XDG_CACHE_HOME="$stage/check" "$stage/launch.sh" --check-bundle
+if [[ -e "$app_dir/runtime" ]]; then
+    if [[ ! -f "$app_dir/runtime/gstreamer.manifest" || -L "$app_dir/runtime" ]]; then
+        echo "Refusing to replace an unmanaged runtime directory." >&2
+        exit 1
+    fi
+    mv -T "$app_dir/runtime" "$stage/previous"
+fi
+if ! mv -T "$stage/runtime" "$app_dir/runtime"; then
+    if [[ -d "$stage/previous" ]]; then mv -T "$stage/previous" "$app_dir/runtime"; fi
+    exit 1
+fi
+mv -fT "$stage/pikpak-rust" "$app_dir/pikpak-rust"
+mv -fT "$stage/launch.sh" "$app_dir/launch.sh"
 install -Dm644 "$project_dir/LICENSE" "$app_dir/LICENSE"
 install -d "$desktop_dir"
 

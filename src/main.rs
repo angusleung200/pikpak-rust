@@ -6,6 +6,7 @@ mod instance;
 mod media;
 mod operations;
 mod platform;
+mod runtime;
 mod thumbnails;
 mod torrent;
 mod workspace;
@@ -15,26 +16,14 @@ use gio::prelude::TlsBackendExt;
 slint::include_modules!();
 
 fn main() -> anyhow::Result<()> {
-    // CI exercises native linking and plugin discovery without opening a window
-    // or touching a real account.
-    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-runtime")) {
-        gstreamer::init()?;
-        for element in [
-            "playbin3",
-            "appsrc",
-            "appsink",
-            "videoconvert",
-            "videoscale",
-        ] {
-            anyhow::ensure!(
-                gstreamer::ElementFactory::find(element).is_some(),
-                "Missing GStreamer element {element}"
-            );
-        }
-        return Ok(());
+    let bundle = runtime::Bundle::configure()?;
+    let argument = std::env::args_os().nth(1);
+    match argument.as_deref().and_then(|s| s.to_str()) {
+        Some("--check-runtime") => return runtime::check(bundle.as_ref(), false),
+        Some("--check-bundle") => return runtime::check(bundle.as_ref(), true),
+        _ => {}
     }
     let profile = cloud::xdg("XDG_CONFIG_HOME", ".config").join("pikpak-media-rust");
-    let argument = std::env::args_os().nth(1);
     let launch = argument
         .as_ref()
         .map(|value| value.to_str().unwrap_or_default());

@@ -20,11 +20,14 @@ export component BrowserItem inherits Rectangle {
     callback manage(length, length);
     callback open-item();
     callback pop-out();
+    pure callback file-transfer() -> data-transfer;
+    pure callback can-drop-files(data-transfer) -> bool;
+    callback drop-files(data-transfer, bool);
     private property <bool> is-folder: item.kind == "Folder";
     private property <bool> playable: item.kind == "Audio" || item.kind == "Video";
     private property <string> action: item.kind == "Image" ? "View" : "Play";
     border-radius: root.list ? 6px : 11px;
-    border-color: root.selected ? (root.keyboard-focus ? Theme.focus : Theme.accent) : transparent;
+    border-color: folder-drop.has-drag ? Theme.focus : root.selected ? (root.keyboard-focus ? Theme.focus : Theme.accent) : transparent;
     border-width: root.selected && root.keyboard-focus ? 2px : 1px;
     background: root.selected ? Theme.selected : area.has-hover ? Theme.surface : transparent;
     accessible-role: button;
@@ -83,19 +86,32 @@ export component BrowserItem inherits Rectangle {
         x: 14px; y: 14px; width: 25px; height: 23px; border-radius: 5px; background: #0c0f17de;
         Glyph { icon: Icons.star; tint: Theme.folder; solid: true; width: 16px; height: 16px; }
     }
-    area := TouchArea {
-        enabled: root.available; mouse-cursor: pointer;
-        private property <bool> ctrl;
-        private property <bool> shift;
-        pointer-event(event) => {
-            if event.button == PointerEventButton.right && event.kind == PointerEventKind.up { root.manage(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
-            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
-                self.ctrl = event.modifiers.control;
-                self.shift = event.modifiers.shift;
+    DragArea {
+        enabled: root.available;
+        data: root.file-transfer();
+        allow-copy: true; allow-move: true;
+        area := TouchArea {
+            enabled: root.available; mouse-cursor: pointer;
+            private property <bool> ctrl;
+            private property <bool> shift;
+            pointer-event(event) => {
+                if event.button == PointerEventButton.right && event.kind == PointerEventKind.up { root.manage(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+                if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                    self.ctrl = event.modifiers.control;
+                    self.shift = event.modifiers.shift;
+                }
             }
+            clicked => { root.select-item(self.ctrl, self.shift); }
+            double-clicked => { if !self.ctrl && !self.shift { root.pop-out(); } }
         }
-        clicked => { root.select-item(self.ctrl, self.shift); }
-        double-clicked => { if !self.ctrl && !self.shift { root.pop-out(); } }
+    }
+    folder-drop := DropArea {
+        enabled: root.available && root.is-folder;
+        can-drop(event) => root.can-drop-files(event.data) ? event.proposed-action : DragAction.none;
+        dropped(event) => {
+            root.drop-files(event.data, event.proposed-action == DragAction.copy);
+            return event.proposed-action;
+        }
     }
     if root.playable || root.item.kind == "Image": Rectangle {
         x: root.list ? 24px : parent.width - 47px;
@@ -179,11 +195,13 @@ export component Branch inherits Rectangle {
     callback choose();
     callback enter();
     callback expand();
+    pure callback can-drop-files(data-transfer) -> bool;
+    callback drop-files(data-transfer, bool);
     height: 37px;
     border-radius: 7px;
     background: root.current ? Theme.selected : hit.has-hover ? Theme.hover : transparent;
     border-width: root.keyboard-focus ? 2px : 1px;
-    border-color: root.keyboard-focus ? Theme.focus : root.selected ? Theme.accent : transparent;
+    border-color: branch-drop.has-drag ? Theme.focus : root.keyboard-focus ? Theme.focus : root.selected ? Theme.accent : transparent;
     accessible-role: button;
     accessible-label: node.title;
     accessible-action-default => { if (available) { root.enter(); } }
@@ -225,6 +243,14 @@ export component Branch inherits Rectangle {
         accessible-label: (root.node.open ? "Collapse " : "Expand ") + root.node.title;
         accessible-action-default => { if (self.enabled) { root.expand(); } }
         clicked => { root.expand(); }
+    }
+    branch-drop := DropArea {
+        enabled: root.available && !root.node.id.starts-with("more-folders:");
+        can-drop(event) => root.can-drop-files(event.data) ? event.proposed-action : DragAction.none;
+        dropped(event) => {
+            root.drop-files(event.data, event.proposed-action == DragAction.copy);
+            return event.proposed-action;
+        }
     }
     Tooltip { text: @markdown("\{root.node.title}"); }
 }

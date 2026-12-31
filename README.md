@@ -26,10 +26,14 @@
 
 ## What you can do
 
+- **Work in several folders.** [Open tabs and search a local index](docs/guide.md#tabs-and-local-search), or [review duplicate files](docs/guide.md#duplicate-review) across folders.
+- **Browse scenes.** Press **G** for the [filmstrip](docs/guide.md#filmstrip-and-playback-cache). See cached ranges and optionally adapt playback up to 1080p.
 - **Find a video without its filename.** Browse folder covers or [filter by duration, resolution, and extension](docs/guide.md#find-and-sort-files).
-- **Preview a scene before you jump.** Hover over the timeline to see a frame. Drop an SRT or WebVTT file on the video to add subtitles.
-- **Pick up where you left off.** Resume a video in **Continue watching**. Play a folder in your chosen order at 0.5× to 2× speed.
+- **Preview a scene before you jump.** Videos open at **1080p** when available. Choose **Original** in the player settings for the source file. [Timeline previews](docs/guide.md#preview-a-scene) load from the lowest usable resolution and are cached for your account. Drop an SRT or WebVTT file on the video to add subtitles.
+- **Pick up where you left off.** Resume a video in **Continue watching**. Use [**Try again** after a connection drop](docs/guide.md#resume-and-play-the-next-item) to retry a jump. Play a folder in your chosen order at 0.5× to 2× speed on seekable streams.
 - **Queue cloud downloads.** Paste several links or drop a `.torrent` file. Check the destination and any duplicates before you submit. Open the result from the completion notice.
+- **Track local transfers.** Queue multiple files and folders in [Transfers](docs/guide.md#local-transfers), pause or resume, retry failures, and open completed downloads.
+- **Organize files.** Drag to a folder or tab, copy and paste, preview batch renames and restore several deleted items. Find starred and recent files through [the local index](docs/guide.md#tabs-and-local-search).
 - **Manage your drive.** Upload and download folders, restore deleted files, or [save selected items from a share](docs/guide.md#files-and-shares).
 
 ## Quick start
@@ -38,15 +42,17 @@ You need a PikPak account and the [official PikPak CLI](https://mypikpak.com/en-
 
 ### Download a package
 
-Sign in to GitHub, open [Desktop builds](https://github.com/angusleung200/pikpak-rust/actions/workflows/desktop.yml?query=branch%3Amain), and select a successful run on `main`. Under **Artifacts**, choose your operating system and processor. Packages are available for 14 days.
+Starting with 0.12.2, Windows, macOS and Ubuntu packages include a private GStreamer runtime. No separate GStreamer installation or `PATH` change is needed. The official PikPak CLI is still a separate requirement.
+
+Open the [latest release](https://github.com/angusleung200/pikpak-rust/releases/latest). Under **Assets**, choose the file that ends with the suffix for your operating system and processor below. Use `SHA256SUMS` to check your download.
 
 | System | Intel or AMD 64-bit | ARM64 | Installation |
 | --- | --- | --- | --- |
-| Windows | `windows-x86_64.zip` | `windows-arm64.zip` | Install the matching [MSVC GStreamer runtime](https://gstreamer.freedesktop.org/download/#windows). Add its `bin` directory to `PATH`, extract the ZIP, and open `pikpak-rust.exe`. |
-| macOS | `macos-x86_64.dmg` | `macos-arm64.dmg` | Install the [universal GStreamer runtime](https://gstreamer.freedesktop.org/download/#macos). Open the disk image and drag **PikPak Rust** to **Applications**. Choose ARM64 for Apple silicon. |
-| Ubuntu 24.04 | `amd64.deb` | `arm64.deb` | Open the `.deb` in App Center and choose **Install**. |
+| Windows | `windows-x86_64.zip` | `windows-arm64.zip` | Extract the whole ZIP into a new folder. Keep all DLLs and the `runtime` directory alongside `pikpak-rust.exe`, then open it. |
+| macOS | `macos-x86_64.dmg` | `macos-arm64.dmg` | Open the disk image and drag **PikPak Rust** to **Applications**. Choose ARM64 for Apple silicon. |
+| Ubuntu 24.04 | `amd64.deb` | `arm64.deb` | Open the `.deb` in App Center and choose **Install**. App Center may need internet access for other Ubuntu dependencies. |
 
-Windows and macOS builds are experimental. Windows packages have no publisher signature. The macOS app uses an ad hoc signature and has no Apple notarization. Install FFmpeg for the optional **Prepare copy** feature.
+Windows and macOS builds are experimental. Windows packages have no publisher signature. The macOS app uses an ad hoc signature and has no Apple notarization. Install FFmpeg if you enable **Allow full temporary downloads** for streams that cannot seek.
 
 ### Build on Ubuntu
 
@@ -56,10 +62,10 @@ Clone the repository or download its source. Run the following commands in the p
 
 ```bash
 sudo apt update
-sudo apt install build-essential pkg-config libglib2.0-dev libfontconfig-dev \
+sudo apt install build-essential pkg-config python3 dpkg-dev libglib2.0-dev libfontconfig-dev \
 	libxkbcommon-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
 	gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
-	gstreamer1.0-libav glib-networking ca-certificates ffmpeg libnotify-bin \
+	gstreamer1.0-libav gstreamer1.0-alsa libsoup-3.0-0 glib-networking ca-certificates ffmpeg libnotify-bin \
 	desktop-file-utils xdg-utils
 cargo build --release --locked
 ./target/release/pikpak-rust
@@ -83,6 +89,8 @@ bash install.sh
 
 To build a Debian package on Ubuntu amd64 or arm64, run `bash package.sh` after the release build. The script writes a `.deb` to `target/`. After installing the package, you can [set the default magnet handler](docs/guide.md#open-magnet-links-from-a-browser) yourself.
 
+Building from source still requires the matching GStreamer SDK. After installing the Ubuntu package, run `pikpak-rust --check-bundle` to verify the playback components without signing in. See [Bundled playback components](docs/guide.md#bundled-playback-components).
+
 ## Contributing
 
 Fork the repository and open a pull request against `main`. Only the owner can push to this repository or merge a pull request.
@@ -96,7 +104,7 @@ cargo fmt --all -- --check
 cargo test --locked
 ```
 
-See the [repository guide](AGENTS.md) for the source layout and media integration tests.
+See the [repository guide](AGENTS.md) for the source layout and media integration tests. The long-GOP seek test generates its own HEVC transport stream. It needs FFmpeg with `libx265`, GStreamer’s `tsdemux`, and an HEVC decoder.
 
 If PikPak Rust is useful to you, consider starring the repository on GitHub.
 

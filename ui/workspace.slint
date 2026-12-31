@@ -1,12 +1,18 @@
 import { AboutSlint, ComboBox, ListView, Palette, ScrollView, LineEdit, CheckBox } from "std-widgets.slint";
 import { Action, Artwork, Glyph, Icons, Theme, Splitter } from "controls.slint";
 import { CardData, GalleryRow, FolderLine, PathPart, Branch, BrowserItem, ListHead } from "gallery.slint";
-import { Tools, Tool, ToolRow, DriveDialog } from "manage.slint";
+import { Tools, Tool, ToolRow, BatchSummary, DriveDialog } from "manage.slint";
+import { Transfers, TransferItem, TransferCenter } from "transfers.slint";
+export { Transfers, TransferItem }
+import { RenameTools, RenameRow, RenameDialog } from "rename.slint";
+export { RenameTools, RenameRow }
+import { LibraryTabs, IndexTools, IndexRow, LocalLibrary } from "index.slint";
+export { IndexTools, IndexRow }
 
-import { FileWindow, Transport, PlayerPane } from "player.slint";
-export { FileWindow, Transport }
+import { FileWindow, Transport, PlayerPane, TimelineFrame, BufferSpan } from "player.slint";
+export { FileWindow, Transport, TimelineFrame, BufferSpan }
 export { CardData, GalleryRow, FolderLine, PathPart }
-export { Tools, Tool, ToolRow }
+export { Tools, Tool, ToolRow, BatchSummary }
 
 export struct Category { label: string, count: int }
 
@@ -22,7 +28,26 @@ export component Workspace inherits Window {
     forward-focus: commands;
     init => { Palette.color-scheme = ColorScheme.dark; }
 
+    in property <bool> tray-available;
+    callback hide-to-tray();
+    callback request-quit();
     in property <bool> connected;
+    in property <[string]> tab-titles;
+    in property <int> tab-index;
+    callback switch-tab(int);
+    callback close-tab(int);
+    callback new-tab(string);
+    callback pin-tab();
+    in property <string> drag-token;
+    pure callback file-transfer(string) -> data-transfer;
+    pure callback can-drop-files(data-transfer, string) -> bool;
+    callback drop-files(data-transfer, string, bool);
+    callback drop-on-tab(data-transfer, int, bool);
+    callback clipboard-copy(bool);
+    callback clipboard-paste();
+    in property <bool> can-pin-tab;
+    in property <bool> tab-pinned;
+    public function reset-results() { local-library.reset(); }
     in property <bool> busy;
     in property <bool> can-back;
     in property <bool> can-more;
@@ -101,7 +126,7 @@ export component Workspace inherits Window {
             preferred-right > 0 ? preferred-right * 1px : min(446px, self.width * 0.277), 326px, max-side);
     private property <length> card-width: max(100px, (gallery.width - 16px - (columns - 1) * 12px) / columns);
     in-out property <int> tree-index: 0;
-    out property <bool> modal-open: about || signing-out || Tools.shown || filters-open;
+    out property <bool> modal-open: about || signing-out || Tools.shown || filters-open || IndexTools.shown || Transfers.shown || RenameTools.shown;
     out property <bool> mouse-back-enabled: can-back && browser-visible && !busy && !modal-open;
     private property <bool> about;
     private property <bool> signing-out;
@@ -178,6 +203,11 @@ export component Workspace inherits Window {
                 activated => { root.open-window(root.selected-id); }
             }
             MenuItem {
+                title: "Open folder in new tab";
+                enabled: root.detail-kind == "Folder" && Tools.count == 1;
+                activated => { root.new-tab(root.selected-id); }
+            }
+            MenuItem {
                 title: root.detail-kind == "Video" || root.detail-kind == "Audio" ? "Play in sidebar" : "Preview in sidebar";
                 enabled: Tools.count == 1 && root.can-open;
                 activated => { root.activate-card(root.selected-id); }
@@ -188,7 +218,7 @@ export component Workspace inherits Window {
                 enabled: root.detail-kind == "Folder" && Tools.count == 1;
                 activated => { root.pin(root.selected-id); }
             }
-            MenuItem { title: "Download…"; enabled: Tools.count == 1; activated => { Tools.open(Tool.download); } }
+            MenuItem { title: "Download…"; enabled: Tools.count > 0; activated => { Tools.open(Tool.download); } }
             MenuItem { title: "Share…"; activated => { Tools.open(Tool.share); } }
             MenuItem {
                 title: root.selection-starred ? "Remove star" : "Add star";
@@ -198,7 +228,7 @@ export component Workspace inherits Window {
             MenuSeparator {}
             MenuItem { title: "Copy to…"; activated => { Tools.open(Tool.copy-items); } }
             MenuItem { title: "Move to…"; activated => { Tools.open(Tool.move-items); } }
-            MenuItem { title: "Rename…"; enabled: Tools.count == 1; activated => { Tools.open(Tool.rename); } }
+            MenuItem { title: Tools.count > 1 ? "Batch rename…" : "Rename…"; enabled: Tools.count > 0; activated => { Tools.open(Tool.rename); } }
             MenuSeparator {}
             MenuItem { title: "Move to recycle bin…"; activated => { Tools.open(Tool.remove); } }
         }
@@ -207,14 +237,33 @@ export component Workspace inherits Window {
     commands := FocusScope {
         width: root.width; height: root.height;
         enabled: !root.modal-open;
+        capture-key-pressed(event) => {
+            if !root.connected || root.modal-open || root.busy || Tools.working || Transport.fullscreen-player || !event.modifiers.control { return reject; }
+            if event.text == "t" || event.text == "T" { root.new-tab(""); return accept; }
+            if event.text == "w" || event.text == "W" { root.close-tab(root.tab-index); return accept; }
+            if event.text == Key.Tab && root.tab-titles.length > 1 {
+                root.switch-tab(mod(root.tab-index + root.tab-titles.length + (event.modifiers.shift ? -1 : 1),root.tab-titles.length));
+                return accept;
+            }
+            if event.modifiers.shift && (event.text == "f" || event.text == "F") {
+                local-library.open(false); return accept;
+            }
+            return reject;
+        }
         key-pressed(event) => {
             if !Transport.fullscreen-player && !root.busy && !search-input.has-focus && root.connected {
+                if event.modifiers.control && !event.modifiers.shift && !Tools.working
+                    && (files-focus.has-focus || tree-focus.has-focus || self.has-focus) {
+                    if event.text == "c" || event.text == "C" { root.clipboard-copy(false); return accept; }
+                    if event.text == "x" || event.text == "X" { root.clipboard-copy(true); return accept; }
+                    if event.text == "v" || event.text == "V" { root.clipboard-paste(); return accept; }
+                }
                 if event.modifiers.control && event.modifiers.shift && (event.text == "n" || event.text == "N") { Tools.open(Tool.new-folder); return accept; }
                 if event.text == Key.F10 && event.modifiers.shift && Tools.count > 0 {
                     root.show-item-menu(root.selected-id, root.rail-width + 40px, root.bar-height + 132px);
                     return accept;
                 }
-                if event.text == Key.F2 && Tools.count == 1 { Tools.open(Tool.rename); return accept; }
+                if event.text == Key.F2 && Tools.count > 0 { Tools.open(Tool.rename); return accept; }
                 if event.text == Key.Delete && Tools.count > 0 { Tools.open(Tool.remove); return accept; }
             }
             if (event.text == Key.F11 && root.showing-media) { Transport.fullscreen(); return accept; }
@@ -281,7 +330,7 @@ export component Workspace inherits Window {
                         }
                         Action {
                             width: 32px; icon: Icons.sliders; hint: "Search filters"; on: root.has-filters; quiet: true; available: !root.busy;
-                            invoked => { root.filters-open = true; search-panel.focus(); }
+                            invoked => { search-panel.open(); }
                         }
                         if root.search-text == "" && !search-input.has-focus && root.width > 920px: Text {
                             text: "Ctrl+F"; font-size: 12px; color: Theme.muted; vertical-alignment: center;
@@ -306,9 +355,11 @@ export component Workspace inherits Window {
                     available: !root.busy && !Tools.working;
                     invoked => { Tools.open(Tool.cloud); }
                 }
+                Action { width: 35px; quiet: true; icon: Icons.down; hint: root.tray-available ? "Hide to system tray" : "System tray unavailable"; invoked => { root.hide-to-tray(); } }
                 Action { width: 35px; quiet: true; icon: Icons.info; hint: "About PikPak Rust"; invoked => { root.about = true; dialog.focus(); } }
                 Action {
-                    width: 106px; icon: Icons.account; label: "Account"; available: !root.busy && !Tools.working;
+                    width: root.width < 1020px ? 38px : 106px; icon: Icons.account;
+                    label: root.width < 1020px ? "" : "Account"; hint: "Account"; available: !root.busy && !Tools.working;
                     invoked => { Tools.open(Tool.account); }
                 }
             }
@@ -319,15 +370,19 @@ export component Workspace inherits Window {
             visible: root.rail-width > 0; clip: true; background: Theme.rail;
             Rectangle { x: parent.width - 1px; width: 1px; background: Theme.edge; }
             VerticalLayout {
-                x: 10px; y: 10px; width: max(1px, parent.width - 20px); height: 155px; spacing: 2px;
-                Action { height: 37px; leading: true; icon: Icons.play; label: "Continue watching"; quiet: true; available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.watched); } }
-                Action { height: 37px; leading: true; icon: Icons.download; label: "Downloads"; quiet: true; available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.tasks); } }
-                Action { height: 37px; leading: true; icon: Icons.share; label: "My shares"; quiet: true; available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.shares); } }
-                Action { height: 37px; leading: true; icon: Icons.trash; label: "Recycle bin"; quiet: true; available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.trash); } }
+                x: 10px; y: 10px; width: max(1px, parent.width - 20px); height: 243px; spacing: 1px;
+                Action { height: 34px; leading: true; icon: Icons.play; label: "Continue watching"; quiet: true; available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.watched); } }
+                Action { height: 34px; leading: true; icon: Icons.star; label: "Starred files"; quiet: true; available: !root.busy; invoked => { local-library.open-view(2); } }
+                Action { height: 34px; leading: true; icon: Icons.recent; label: "Recently added"; quiet: true; available: !root.busy; invoked => { local-library.open-view(3); } }
+                Action { height: 34px; leading: true; icon: Icons.download; label: "Downloads"; quiet: true; available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.tasks); } }
+                Action { height: 34px; leading: true; icon: Icons.upload; label: Transfers.count > 0 ? "Transfers · " + Transfers.count : "Transfers";
+                    quiet: true; on: Transfers.count > 0; invoked => { Transfers.show(); } }
+                Action { height: 34px; leading: true; icon: Icons.share; label: "My shares"; quiet: true; available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.shares); } }
+                Action { height: 34px; leading: true; icon: Icons.trash; label: "Recycle bin"; quiet: true; available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.trash); } }
             }
-            private property <length> pins-height: root.pins.length == 0 ? 0px : min(root.pins.length * 35px, max(35px,min(116px,root.height - 470px)));
+            private property <length> pins-height: root.pins.length == 0 ? 0px : min(root.pins.length * 35px, max(35px,min(116px,root.height - 515px)));
             if root.pins.length > 0: ListView {
-                x: 9px; y: 172px; width: parent.width - 18px; height: sidebar.pins-height;
+                x: 9px; y: 260px; width: parent.width - 18px; height: sidebar.pins-height;
                 accessible-label: "Pinned folders";
                 for pin in root.pins: HorizontalLayout {
                     height: 35px;
@@ -337,10 +392,10 @@ export component Workspace inherits Window {
                         invoked => { root.pin(pin.id); } }
                 }
             }
-            Rectangle { x: 15px; y: 175px + sidebar.pins-height; height: 1px; width: max(1px, parent.width - 30px); background: Theme.edge; }
-            Text { x: 19px; y: 196px + sidebar.pins-height; height: 19px; text: "Folders"; color: Theme.muted; font-weight: 600; font-size: 13px; }
+            Rectangle { x: 15px; y: 263px + sidebar.pins-height; height: 1px; width: max(1px, parent.width - 30px); background: Theme.edge; }
+            Text { x: 19px; y: 284px + sidebar.pins-height; height: 19px; text: "Folders"; color: Theme.muted; font-weight: 600; font-size: 13px; }
             Action {
-                x: parent.width - 108px; y: 188px + sidebar.pins-height; width: 98px; height: 32px;
+                x: parent.width - 108px; y: 276px + sidebar.pins-height; width: 98px; height: 32px;
                 quiet: true; glyph-size: 15px; available: !root.busy;
                 icon: root.descending && root.sort-index <= 1 ? Icons.descending : Icons.ascending;
                 label: root.sort-index == 1 ? "Modified" : "Name";
@@ -348,7 +403,7 @@ export component Workspace inherits Window {
                 invoked => { root.sort-by(root.sort-index == 1 ? 1 : 0); }
             }
             tree-focus := FocusScope {
-                x: 9px; y: 227px + sidebar.pins-height; width: max(parent.width - 18px, 1px); height: max(1px, parent.height - self.y - 10px);
+                x: 9px; y: 315px + sidebar.pins-height; width: max(parent.width - 18px, 1px); height: max(1px, parent.height - self.y - 10px);
                 enabled: root.rail-width > 0px && !root.busy;
                 key-pressed(event) => {
                     if (event.modifiers.alt || event.modifiers.control) { return reject; }
@@ -374,6 +429,8 @@ export component Workspace inherits Window {
                         selected: root.has-selection && root.selected-id == node.id && !self.current;
                         keyboard-focus: tree-focus.has-focus && i == root.tree-index;
                         available: !root.busy;
+                        can-drop-files(data) => root.can-drop-files(data, node.id);
+                        drop-files(data, copy) => { root.drop-files(data, node.id, copy); }
                         manage(px, py) => { root.show-item-menu(node.id, px, py); }
                         choose => { tree-focus.focus(); root.pick-folder(i); root.click-folder(node.id); }
                         enter => { root.navigate(node.id); }
@@ -383,8 +440,22 @@ export component Workspace inherits Window {
             }
         }
 
+        tabs := LibraryTabs {
+            x: root.rail-width; y: root.bar-height; height: 42px;
+            width: browser.width; visible: root.browser-visible;
+            available: !root.busy && !Tools.working;
+            titles: root.tab-titles; current: root.tab-index;
+            pin-available: root.can-pin-tab; pinned: root.tab-pinned;
+            pin-tab => {root.pin-tab();}
+            new-tab => { root.new-tab(""); }
+            close-tab(index) => { root.close-tab(index); }
+            select-tab(index) => { root.switch-tab(index); }
+            local(duplicates) => { local-library.open(duplicates); }
+            can-drop-files(data) => root.can-drop-files(data, "@tab");
+            drop-files(data, index, copy) => { root.drop-on-tab(data, index, copy); }
+        }
         browser := Rectangle {
-            x: root.rail-width; y: root.bar-height;
+            x: root.rail-width; y: root.bar-height + tabs.height;
             width: max(1px, root.width - self.x - (root.wide && !Transport.fullscreen-player ? root.side-width : 0px));
             height: max(1px, root.height - self.y);
             visible: root.browser-visible;
@@ -412,7 +483,7 @@ export component Workspace inherits Window {
                     Action {
                         label: part.title; quiet: true;
                         width: min(self.preferred-width, max(1px, browser.path-room / max(root.path.length, 1)));
-                        available: !root.busy; invoked => { root.navigate(part.id); }
+                        available: !root.busy; invoked => { commands.focus(); root.navigate(part.id); }
                     }
                 }
                 Rectangle { horizontal-stretch: 1; }
@@ -476,7 +547,7 @@ export component Workspace inherits Window {
             files-focus := FocusScope {
                 x: browser.pad; y: root.list-mode ? 141px : 112px;
                 width: browser.inner; height: max(1px, parent.height - self.y - 44px);
-                enabled: root.browser-visible && !root.busy && root.entry-count > 0;
+                enabled: root.browser-visible && !root.busy;
                 key-pressed(event) => {
                     if event.modifiers.control && event.text == "a" { root.select-all(); return accept; }
                     if (event.modifiers.alt || event.modifiers.control) { return reject; }
@@ -509,6 +580,9 @@ export component Workspace inherits Window {
                             keyboard-focus: files-focus.has-focus && root.selected-id == data.id; list: root.list-mode;
                             playing: root.playing-id == data.id; sort-date: root.sort-index == 1;
                             available: !root.busy;
+                            file-transfer => root.file-transfer(root.drag-token + data.id);
+                            can-drop-files(transfer) => root.can-drop-files(transfer, data.id);
+                            drop-files(transfer, copy) => { root.drop-files(transfer, data.id, copy); }
                             select-item(ctrl, shift) => { files-focus.focus(); root.select-card(data.id, ctrl, shift); }
                             manage(px, py) => { root.show-item-menu(data.id, px, py); }
                             pop-out => { root.open-window(data.id); }
@@ -537,7 +611,10 @@ export component Workspace inherits Window {
                 HorizontalLayout {
                     padding-top: 6px; padding-bottom: 5px; spacing: 12px;
                     Text { text: Tools.count > 1 ? Tools.count + " selected" : root.count-text; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
-                    if Tools.is-transfer: Action { label: "Transfer in progress"; width: 160px; invoked => { Tools.open(Tool.files); } }
+                    if Transfers.count > 0 || !root.folder-tree: Action {
+                        label: Transfers.count > 0 ? (Transfers.paused ? "Paused · " : "Transfers · ") + Transfers.count : "Transfers";
+                        quiet: true; width: 118px; invoked => { Transfers.show(); }
+                    }
                     Text {
                         text: root.fetching-more ? "Loading remaining items…" : root.entry-count == 0 ? "" : root.status;
                         color: Theme.muted; font-size: 12px; vertical-alignment: center;
@@ -673,6 +750,7 @@ export component Workspace inherits Window {
                     }
                 }
                 HorizontalLayout { alignment: center;
+                    Action { quiet: true; label: "Hide to tray"; invoked => { root.hide-to-tray(); } }
                     Action { quiet: true; label: "About"; invoked => { root.about = true; dialog.focus(); } }
                 }
             }
@@ -692,8 +770,35 @@ export component Workspace inherits Window {
             Action { width: 32px; quiet: true; icon: Icons.clear; hint: "Dismiss"; invoked => { root.notice = ""; } }
         }
     }
+    local-library := LocalLibrary {
+        width: parent.width; height: parent.height;
+        dismissed => { commands.focus(); }
+    }
     search-panel := FocusScope {
         visible: root.filters-open; enabled: root.filters-open;
+        private property <string> draft-name;
+        private property <bool> draft-local;
+        private property <int> draft-kind;
+        private property <int> draft-minutes;
+        private property <int> draft-height;
+        private property <string> draft-extension;
+        function open() {
+            self.draft-name = root.search-text;
+            self.draft-local = root.scope-local;
+            self.draft-kind = root.filter-kind;
+            self.draft-minutes = root.filter-minutes;
+            self.draft-height = root.filter-height;
+            self.draft-extension = root.extension;
+            root.filters-open = true;
+            self.focus();
+        }
+        function reset() {
+            self.draft-local = false;
+            self.draft-kind = 0;
+            self.draft-minutes = 0;
+            self.draft-height = 0;
+            self.draft-extension = "";
+        }
         key-pressed(event) => {
             if event.text == Key.Escape {root.filters-open = false; commands.focus(); return accept;}
             return reject;
@@ -707,29 +812,41 @@ export component Workspace inherits Window {
             filter-stack := VerticalLayout {
                 padding: 18px; spacing: 12px;
                 Text { text: "Search & filter"; font-size: 18px; font-weight: 650; color: Theme.ink; }
-                LineEdit { text <=> root.search-text; placeholder-text: "Name (optional)"; accessible-label: "Name"; }
-                CheckBox { text: "Search names in this folder and subfolders"; checked <=> root.scope-local; }
+                LineEdit { text <=> search-panel.draft-name; placeholder-text: "Name (optional)"; accessible-label: "Name"; }
+                CheckBox { text: "Search names in this folder and subfolders"; checked <=> search-panel.draft-local; }
                 HorizontalLayout {
                     spacing: 10px;
-                    ComboBox { current-index <=> root.filter-kind; accessible-label: "Type"; model: ["All types","Videos","Audio","Images","Folders","Files only"]; }
-                    LineEdit { text <=> root.extension; placeholder-text: "e.g. mp4, mkv"; accessible-label: "Extensions"; }
+                    ComboBox { current-index <=> search-panel.draft-kind; accessible-label: "Type"; model: ["All types","Videos","Audio","Images","Folders","Files only"]; }
+                    LineEdit { text <=> search-panel.draft-extension; placeholder-text: "e.g. mp4, mkv"; accessible-label: "Extensions"; }
                 }
                 HorizontalLayout {
                     spacing: 10px;
-                    ComboBox { current-index <=> root.filter-minutes; accessible-label: "Duration"; model: ["Any duration","5+ minutes","20+ minutes","1+ hour","2+ hours"]; }
-                    ComboBox { current-index <=> root.filter-height; accessible-label: "Resolution"; model: ["Any resolution","480p or higher","720p or higher","1080p or higher","2160p or higher"]; }
+                    ComboBox { current-index <=> search-panel.draft-minutes; accessible-label: "Duration"; model: ["Any duration","5+ minutes","20+ minutes","1+ hour","2+ hours"]; }
+                    ComboBox { current-index <=> search-panel.draft-height; accessible-label: "Resolution"; model: ["Any resolution","480p or higher","720p or higher","1080p or higher","2160p or higher"]; }
                 }
                 Text { text: "Leave the name empty to filter the current folder."; font-size: 12px; color: Theme.muted; }
                 HorizontalLayout {
                     spacing: 10px; height: 36px;
-                    Action { label: "Reset"; width: 88px; invoked => { root.clear-filters(); } }
+                    Action { label: "Reset"; width: 88px; invoked => { search-panel.reset(); } }
                     Action { label: "Apply filters"; primary: true; horizontal-stretch: 1;
-                        invoked => { root.filters-open = false; commands.focus(); root.search(root.search-text); } }
+                        invoked => {
+                            root.search-text = search-panel.draft-name;
+                            root.scope-local = search-panel.draft-local;
+                            root.filter-kind = search-panel.draft-kind;
+                            root.filter-minutes = search-panel.draft-minutes;
+                            root.filter-height = search-panel.draft-height;
+                            root.extension = search-panel.draft-extension;
+                            root.filters-open = false;
+                            commands.focus();
+                            root.search(root.search-text);
+                        } }
                 }
             }
         }
     }
     DriveDialog {}
+    if RenameTools.shown: RenameDialog { width: root.width; height: root.height; }
+    TransferCenter { width: root.width; height: root.height; }
     dialog := FocusScope {
         visible: root.signing-out || root.about; enabled: root.signing-out || root.about;
         key-pressed(event) => {
@@ -748,7 +865,7 @@ export component Workspace inherits Window {
                     padding: 18px; spacing: 14px;
                     Text { text: root.signing-out ? "Sign out of PikPak?" : "PikPak Rust"; color: Theme.ink; font-weight: 700; font-size: 18px; }
                     if root.signing-out: Text {
-                        text: "Playback will stop and cached previews for this account will be cleared.";
+                        text: "Playback will stop. Cached previews and the local search index for this account will be cleared.";
                         wrap: word-wrap; color: Theme.muted; font-size: 14px;
                     }
                     if root.about: AboutSlint { height: 100px; }

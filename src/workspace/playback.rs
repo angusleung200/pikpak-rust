@@ -1,15 +1,72 @@
 use super::*;
 use crate::media::{
     Control, Playback, Player,
+    adaptive::{Adaptive, Observation},
+    buffer::{SCALE, Spans},
     captions::Captions,
     quality::{self, Check, Checked, Choice},
 };
+// Start as soon as 1080p is offered or both lookups settle. Only a
+// missing sibling response consumes this grace period.
+const QUALITY_GRACE: Duration = Duration::from_secs(3);
 const RATES: [f64; 6] = [1.0, 0.5, 0.75, 1.25, 1.5, 2.0];
 use std::rc::Weak;
 
 enum Response {
     Source(Result<Sources>),
     Picture(Result<Pixels>),
+}
+
+// The CLI's typed URLs and the named renditions arrive independently. Once
+// a useful response arrives, give its sibling a short chance to supply 1080p.
+#[derive(Default)]
+struct VideoStart {
+    adaptive: bool,
+    grace: Option<Instant>,
+    deadline: Option<Instant>,
+    tried: Vec<usize>,
+    resume: Option<f32>,
+    prerolled: bool,
+    error: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum StartAction {
+    Wait,
+    Play(usize),
+    Failed,
+}
+
+impl VideoStart {
+    fn select(&mut self, choices: &[Choice], pending: bool, now: Instant) -> StartAction {
+        if self.deadline.is_some_and(|time| now < time) {
+            return StartAction::Wait;
+        }
+        if self.tried.is_empty() && pending && !quality::has_default(choices) {
+            if choices.is_empty() {
+                return StartAction::Wait;
+            }
+            let grace = self.grace.get_or_insert(now + QUALITY_GRACE);
+            if now < *grace {
+                return StartAction::Wait;
+            }
+        }
+        let next = quality::startup_order(choices, self.adaptive)
+            .into_iter()
+            .find(|index| !self.tried.contains(index));
+        if let Some(index) = next {
+            self.tried.push(index);
+            self.prerolled = false;
+            self.deadline = Some(now + Duration::from_secs(15));
+            self.error = None;
+            return StartAction::Play(index);
+        }
+        if pending {
+            StartAction::Wait
+        } else {
+            StartAction::Failed
+        }
+    }
 }
 
 // The slider shows the requested position until the decoder catches up.
@@ -41,6 +98,12 @@ impl PendingSeek {
         Some(self.target)
     }
 
+    // A preroll from the beginning of the file must never replace the
+    // cover while we are restoring a position or seeking elsewhere.
+    fn accepts_frame(&self, second: Option<i32>) -> bool {
+        self.sent && second.is_none_or(|t| t.abs_diff(self.target as i32) <= 1)
+    }
+
     fn settled(&self, position: f32, now: Instant) -> bool {
         self.sent
             && ((position - self.target).abs() < 0.75
@@ -62,28 +125,62 @@ pub(super) struct Session {
     current: Option<Entry>,
     pub(super) queue: Vec<Entry>,
     pub(super) queue_location: Option<Location>,
-    sources: Option<Sources>,
+    opening: Option<VideoStart>,
     choices: Vec<Choice>,
     quality_index: usize,
+    adaptive: Adaptive,
+    spans: Spans,
     choices_rx: Option<mpsc::Receiver<Vec<Choice>>>,
+    poster_rx: Option<mpsc::Receiver<Pixels>>,
     checking: Option<Check>,
-    local_index: Option<usize>,
     captions: Captions,
     caption_rx: Option<mpsc::Receiver<Result<Option<Captions>>>>,
     rate_pending: bool,
+    preferred_speed: i32,
     reported: Option<i32>,
     ignore_history: bool,
     finished: bool,
     next_at: Option<Instant>,
     resume_until: Option<Instant>,
     resume_deadline: Option<Instant>,
-    rollback: Option<(usize, f32)>,
     resume_at: Option<f32>,
     seek: Option<PendingSeek>,
     player_failed: bool,
 }
 
 impl Session {
+    pub(super) fn has_video(&self) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|item| item.kind == Kind::Video)
+    }
+
+    // A failed seek is session state, not confirmed watch history. Keep it
+    // through repeated retries and discard it on any change of file revision.
+    fn remember_interruption(&mut self, position: f32) {
+        self.resume_at = self
+            .seek
+            .take()
+            .map(|s| s.target)
+            .or(self.resume_at)
+            .or_else(|| (position.is_finite() && position > 0.).then_some(position));
+        self.resume_deadline = None;
+        self.player_failed = true;
+    }
+
+    fn restart_point(&self, entry: &Entry, history: Option<f32>) -> (Option<f32>, bool) {
+        if self.player_failed
+            && self
+                .current
+                .as_ref()
+                .is_some_and(|item| item.id == entry.id && item.revision == entry.revision)
+        {
+            (self.resume_at.or(history), self.paused)
+        } else {
+            (history, false)
+        }
+    }
+
     fn transport<'a>(&'a self, app: &'a Workspace) -> Transport<'a> {
         match &self.window {
             Some(window) => window.global(),
@@ -136,30 +233,49 @@ impl Session {
         self.timeline = timeline::Timeline::default();
         self.current = Some(entry.clone());
         self.update_queue_controls(app);
-        self.paused = false;
         self.scrub_hold = false;
-        self.sources = None;
+        self.opening = None;
         self.player_failed = false;
         self.choices.clear();
         self.quality_index = 0;
+        self.adaptive = Adaptive::default();
+        self.spans.clear();
         self.checking = None;
-        self.local_index = None;
+        self.resume_deadline = None;
         self.choices_rx = None;
+        self.poster_rx = None;
         self.captions = Captions::default();
         self.caption_rx = None;
         self.reported = None;
-        self.rollback = None;
         self.finished = false;
         self.ignore_history = false;
         self.next_at = None;
         self.rate_pending = true;
         if entry.kind == Kind::Video {
+            self.opening = Some(VideoStart {
+                adaptive: self.transport(app).get_adaptive(),
+                resume: self.resume_at,
+                ..VideoStart::default()
+            });
             let (send, recv) = mpsc::channel();
             self.choices_rx = Some(recv);
             let cli = cloud.clone();
             let file = entry.id.clone();
+            let client = http.clone();
+            let missing = self.transport(app).get_poster().size().width == 0;
+            let (poster, images) = mpsc::channel();
+            self.poster_rx = missing.then_some(images);
             thread::spawn(move || {
-                let _ = send.send(quality::list(&cli, &file).unwrap_or_default());
+                let (options, cover) = quality::list(&cli, &file).unwrap_or_default();
+                // Hand off playback immediately. The optional cloud cover
+                // stays in memory and cannot delay opening the video.
+                if send.send(options).is_ok()
+                    && missing
+                    && let Some(url) = cover
+                    && let Ok(pixels) = remote_image(&client, url, 960, 540)
+                {
+                    let _ = poster.send(pixels);
+                }
             });
         }
         self.seek = None;
@@ -176,11 +292,15 @@ impl Session {
         deck.set_caption_name("".into());
         deck.set_next_in(0);
         deck.set_quality_note("".into());
-        deck.set_can_prepare(false);
+        deck.set_film_open(false);
+        deck.set_auto_available(false);
+        deck.set_buffer_spans(model(Vec::new()));
+        deck.set_allow_copy(false);
         deck.set_checking(false);
         deck.set_resume_from(self.resume_at.map(clock).unwrap_or_default().into());
         deck.set_picture_mode(entry.kind == Kind::Image);
         deck.set_audio_only(entry.kind == Kind::Audio);
+        deck.set_sequential(false);
         deck.set_source_failed(false);
         deck.set_scrubbing(false);
         deck.set_quality_index(0);
@@ -189,16 +309,18 @@ impl Session {
         deck.set_player_title(entry.name.as_str().into());
         deck.set_player_status("Opening…".into());
         deck.set_buffer_percent(100);
+        deck.set_read_speed("".into());
+        deck.set_seek_preview(Default::default());
         deck.set_loading_source(true);
-        deck.set_preview_second(-1);
-        deck.set_preview_frame(Image::default());
-        deck.set_preview_failed(false);
+        deck.set_failed_second(-1);
+        deck.set_hover_second(-1);
+        deck.set_preview_version(deck.get_preview_version().wrapping_add(1));
         deck.set_show_frame(false);
         deck.set_frame(Image::default());
         deck.set_audio(model(Vec::new()));
         deck.set_subtitles(model(Vec::new()));
         deck.set_qualities(model(Vec::new()));
-        deck.set_is_playing(entry.kind != Kind::Image);
+        deck.set_is_playing(!self.paused && entry.kind != Kind::Image);
         deck.set_position(0.0);
         deck.set_duration(0.0);
         let (output, incoming) = mpsc::channel();
@@ -223,43 +345,34 @@ impl Session {
         self.resume_deadline = self
             .resume_at
             .map(|_| Instant::now() + Duration::from_secs(12));
-        if let Some(sources) = &self.sources {
-            if let Some(url) = self
-                .choices
-                .get(self.quality_index)
-                .map(|choice| choice.url.clone())
-            {
-                let deck = self
-                    .window
-                    .as_ref()
-                    .map(|w| w.global::<Transport>())
-                    .unwrap_or_else(|| app.global());
-                let mut previews = Vec::new();
-                if !deck.get_audio_only() {
-                    previews.push(url.clone());
-                    for other in sources.original.iter().chain(sources.stream.iter()) {
-                        if *other != url {
-                            previews.push(other.clone());
-                        }
-                    }
-                }
-                self.timeline.reset(&deck, previews);
-                if self.player.is_none() {
-                    let level = self.transport(app).get_audio_level();
-                    self.player = Some(Player::start());
-                    self.command(Control::Volume(level));
-                }
-                self.command(Control::Open {
-                    serial: self.serial,
-                    url,
-                    paused: self.paused || self.resume_at.is_some(),
-                });
-            } else {
-                self.player_failed = true;
-                self.transport(app)
-                    .set_player_status("PikPak did not return a playable source.".into());
-            }
+        let Some(choice) = self.choices.get(self.quality_index) else {
+            self.player_failed = true;
+            self.transport(app)
+                .set_player_status("PikPak did not return a playable source.".into());
+            return;
+        };
+        let url = choice.playback_url().clone();
+        self.spans.clear();
+        self.adaptive.reset(Instant::now(), 2);
+        self.transport(app).set_buffer_spans(model(Vec::new()));
+        let deck = self.transport(app);
+        deck.set_sequential(false);
+        deck.set_speed_index(self.preferred_speed);
+        deck.set_duration(0.);
+        deck.set_buffer_percent(100);
+        deck.set_read_speed("".into());
+        deck.set_loading_source(true);
+        if self.player.is_none() {
+            let level = self.transport(app).get_audio_level();
+            self.player = Some(Player::start());
+            self.command(Control::Volume(level));
         }
+        self.command(Control::Open {
+            ranged: quality::transport_stream(&url),
+            serial: self.serial,
+            url,
+            paused: self.paused || self.resume_at.is_some(),
+        });
     }
 
     fn clear_subtitle(&mut self, app: &Workspace) {
@@ -281,15 +394,16 @@ impl Session {
         self.pending = None;
         self.choices.clear();
         self.checking = None;
-        self.local_index = None;
+        self.opening = None;
+        self.resume_deadline = None;
         self.choices_rx = None;
+        self.poster_rx = None;
         self.caption_rx = None;
         self.captions = Captions::default();
         self.next_at = None;
         self.player = None;
         self.timeline = timeline::Timeline::default();
         self.current = None;
-        self.sources = None;
         self.queue.clear();
         self.queue_location = None;
         self.player_failed = false;
@@ -306,8 +420,13 @@ impl Session {
             app.window().set_fullscreen(false);
         }
         deck.set_frame(Image::default());
-        deck.set_preview_frame(Image::default());
+        deck.set_poster(Image::default());
+        deck.set_seek_preview(Default::default());
+        deck.set_read_speed("".into());
+        deck.set_hover_second(-1);
+        deck.set_preview_version(deck.get_preview_version().wrapping_add(1));
         deck.set_show_frame(false);
+        deck.set_sequential(false);
         deck.set_scrubbing(false);
         deck.set_source_failed(false);
         deck.set_qualities(model(Vec::new()));
@@ -323,9 +442,11 @@ impl Session {
     }
 
     fn seek_to(&mut self, app: &Workspace, seconds: f32, relative: bool) {
+        self.cancel_switch(app);
+        self.adaptive.reset(Instant::now(), 5);
         let deck = self.transport(app);
         let duration = deck.get_duration();
-        if self.player_failed || self.player.is_none() || duration <= 0.0 || !seconds.is_finite() {
+        if !deck.get_seekable() || self.player.is_none() || !seconds.is_finite() {
             return;
         }
         let target = if relative {
@@ -337,7 +458,16 @@ impl Session {
         deck.set_next_in(0);
         deck.set_resume_from("".into());
         deck.set_position(seek.target);
+        deck.set_seek_preview(self.timeline.seek_preview(seek.target, duration));
+        deck.set_read_speed("".into());
         deck.set_player_status("Seeking…".into());
+        // An explicit jump supersedes a saved position, even if another
+        // startup source has to take over before this seek is decoded.
+        self.resume_at = None;
+        self.resume_deadline = None;
+        if let Some(opening) = &mut self.opening {
+            opening.resume = None;
+        }
         self.seek = Some(seek);
         self.next_at = None;
         self.finished = false;
@@ -346,104 +476,194 @@ impl Session {
 
     fn publish_choices(&self, app: &Workspace) {
         let deck = self.transport(app);
+        deck.set_auto_available(
+            self.choices
+                .iter()
+                .filter(|c| c.height.is_some_and(|v| v <= 1080))
+                .count()
+                > 1,
+        );
         deck.set_qualities(model(
             self.choices
                 .iter()
                 .map(|q| SharedString::from(q.label.as_str()))
                 .collect(),
         ));
-        deck.set_quality_index(self.quality_index as i32);
+        deck.set_quality_index(
+            self.checking
+                .as_ref()
+                .map_or(self.quality_index, |c| c.index) as i32,
+        );
     }
 
-    fn quality(&mut self, app: &Workspace, index: usize, prepare: bool) {
-        let Some(choice) = self.choices.get(index) else {
-            return;
-        };
-        let deck = self.transport(app);
-        let duration = deck.get_duration();
-        deck.set_quality_index(self.quality_index as i32);
-        deck.set_can_prepare(false);
-        if index == self.quality_index {
-            deck.set_quality_note("".into());
+    fn cancel_switch(&mut self, app: &Workspace) {
+        if self.checking.take().is_none() {
             return;
         }
+        let deck = self.transport(app);
+        deck.set_quality_index(self.quality_index as i32);
+        deck.set_quality_note("".into());
+        deck.set_checking(false);
+        if !self.player_failed {
+            deck.set_player_status(if self.paused {
+                "Paused".into()
+            } else {
+                "".into()
+            });
+            self.command(Control::SetPlaying(!self.paused && !self.scrub_hold));
+        }
+    }
+
+    fn quality(&mut self, app: &Workspace, index: usize) {
+        if index == self.quality_index || index >= self.choices.len() {
+            self.cancel_switch(app);
+            return;
+        }
+        // Replacing an outstanding switch drops its receiver. Only the
+        // most recent selection can take over the main player.
+        let choice = &self.choices[index];
+        let deck = self.transport(app);
+        let request = quality::Switch {
+            serial: self.serial + 1,
+            position: self
+                .seek
+                .as_ref()
+                .map(|s| s.target)
+                .or(self.resume_at)
+                .unwrap_or_else(|| deck.get_position()),
+            duration: deck.get_duration(),
+            video: !deck.get_audio_only(),
+            allow_copy: !deck.get_adaptive() && deck.get_allow_copy() && choice.local.is_none(),
+        };
+        let check = Check::start(index, choice.playback_url().clone(), request);
+        self.command(Control::SetPlaying(false));
         deck.set_checking(true);
-        deck.set_quality_note(if prepare {
-            "Preparing temporary copy…".into()
-        } else {
-            format!("Checking {}…", choice.label).into()
-        });
-        self.checking = Some(Check::start(index, choice.url.clone(), duration, prepare));
-        self.local_index = None;
+        deck.set_quality_index(index as i32);
+        deck.set_quality_note(format!("Switching to {}…", choice.label).into());
+        deck.set_player_status("Switching quality…".into());
+        self.checking = Some(check);
+    }
+
+    fn update_preview_sources(&mut self, app: &Workspace) {
+        let deck = self
+            .window
+            .as_ref()
+            .map(|w| w.global::<Transport>())
+            .unwrap_or_else(|| app.global());
+        if !deck.get_audio_only() {
+            let pending = self.choices_rx.is_some() && quality::has_default(&self.choices);
+            let until = pending.then(|| Instant::now() + QUALITY_GRACE);
+            self.timeline
+                .set_sources(&deck, quality::preview_urls(&self.choices), until);
+        }
+    }
+
+    fn add_video_choices(&mut self, app: &Workspace, choices: Vec<Choice>) {
+        // Append late choices so active and in-flight user selections keep
+        // their indices. Never restart a playing video for a late reply.
+        quality::merge(&mut self.choices, choices);
+        if self
+            .opening
+            .as_ref()
+            .is_none_or(|start| !start.tried.is_empty())
+        {
+            self.publish_choices(app);
+            self.update_preview_sources(app);
+        }
     }
 
     fn extras(&mut self, app: &Workspace) {
-        if self.sources.is_some()
-            && let Some(rx) = self.choices_rx.take()
-        {
-            match rx.try_recv() {
-                Ok(choices) => {
-                    for q in choices {
-                        if self.choices.iter().all(|c| c.url != q.url) {
-                            self.choices.push(q);
-                        }
-                    }
-                    self.publish_choices(app);
+        if let Some(rx) = self.poster_rx.take() {
+            let deck = self.transport(app);
+            if deck.get_loading_source()
+                && !deck.get_show_frame()
+                && deck.get_poster().size().width == 0
+            {
+                match rx.try_recv() {
+                    Ok(pixels) => deck.set_poster(to_image(&pixels)),
+                    Err(mpsc::TryRecvError::Empty) => self.poster_rx = Some(rx),
+                    Err(mpsc::TryRecvError::Disconnected) => {}
                 }
-                Err(mpsc::TryRecvError::Empty) => self.choices_rx = Some(rx),
-                _ => {}
             }
         }
-        if let Some(check) = self.checking.take() {
+        if let Some(rx) = self.choices_rx.take() {
+            match rx.try_recv() {
+                Ok(choices) => self.add_video_choices(app, choices),
+                Err(mpsc::TryRecvError::Empty) => self.choices_rx = Some(rx),
+                Err(mpsc::TryRecvError::Disconnected) => {}
+            }
+        }
+        if let Some(check) = &self.checking {
             let index = check.index;
-            let deck = self.transport(app);
             let result = check.incoming.try_iter().last();
+            let deck = self.transport(app);
             match result {
-                None => self.checking = Some(check),
+                None => {}
+                Some(Checked::Preparing) => {
+                    deck.set_quality_note("Preparing temporary copy…".into())
+                }
                 Some(Checked::Progress(percent)) => {
-                    deck.set_quality_note(format!("Preparing… {percent}%").into());
-                    self.checking = Some(check);
+                    deck.set_quality_note(format!("Preparing… {percent}%").into())
                 }
-                Some(Checked::Failed(message)) => {
-                    deck.set_checking(false);
-                    deck.set_quality_note(message.into());
+                Some(Checked::Failed) => {
+                    self.adaptive.reject(index);
+                    self.adaptive.reset(Instant::now(), 10);
+                    self.cancel_switch(app);
+                    self.transport(app)
+                        .invoke_feedback("Quality unavailable · kept previous stream".into());
                 }
-                Some(Checked::Local(size)) => {
-                    deck.set_checking(false);
-                    deck.set_can_prepare(true);
-                    deck.set_quality_note(
-                        format!(
-                            "{} needs a temporary download ({size}) to seek.",
-                            self.choices[index].label
-                        )
-                        .into(),
-                    );
-                    self.local_index = Some(index);
-                }
-                Some(Checked::Ready(local)) => {
-                    let position = deck.get_position();
+                Some(Checked::Ready(mut ready)) => {
+                    if deck.get_sequential() {
+                        deck.set_sequential(false);
+                        deck.set_speed_index(self.preferred_speed);
+                    }
                     deck.set_checking(false);
                     deck.set_quality_note("".into());
                     deck.set_quality_index(index as i32);
+                    deck.set_buffer_spans(model(Vec::new()));
+                    if deck.get_adaptive() {
+                        deck.invoke_feedback(
+                            format!("Auto  ·  {}", self.choices[index].label).into(),
+                        );
+                    }
                     deck.set_audio_index(0);
                     deck.set_sub_index(0);
-                    deck.set_player_status("Switching quality…".into());
-                    deck.set_loading_source(true);
+                    let (audio, subtitles) = ready.tracks.take().unwrap_or_default();
+                    deck.set_audio(model(audio.into_iter().map(SharedString::from).collect()));
+                    deck.set_subtitles(model(
+                        subtitles.into_iter().map(SharedString::from).collect(),
+                    ));
                     deck.set_buffer_percent(100);
+                    deck.set_read_speed("".into());
+                    deck.set_seek_preview(Default::default());
                     deck.set_source_failed(false);
                     deck.set_scrubbing(false);
-                    if let Some((dir, url)) = local {
-                        self.choices[index].local = Some(dir);
-                        self.choices[index].url = url;
+                    deck.set_loading_source(false);
+                    deck.set_player_status(if self.paused {
+                        "Paused".into()
+                    } else {
+                        "".into()
+                    });
+                    deck.set_resume_from("".into());
+                    let level = deck.get_audio_level();
+                    if let Some(local) = ready.local.take() {
+                        self.choices[index].local = Some(local);
                     }
-                    self.rollback = Some((self.quality_index, position));
-                    self.quality_index = index;
-                    self.seek = None;
-                    self.player_failed = false;
                     self.serial += 1;
-                    self.resume_at = Some(position);
+                    self.quality_index = index;
+                    self.adaptive.reset(Instant::now(), 10);
+                    self.spans.clear();
+                    self.checking = None;
+                    self.seek = None;
+                    self.scrub_hold = false;
+                    self.resume_at = None;
+                    self.resume_deadline = None;
+                    self.opening = None;
                     self.rate_pending = true;
-                    self.play_source(app);
+                    self.player_failed = false;
+                    self.player = Some(ready.player);
+                    self.command(Control::Volume(level));
+                    self.command(Control::SetPlaying(!self.paused));
                 }
             }
         }
@@ -491,6 +711,7 @@ impl Session {
         }
         if self.finished
             || (!self.ignore_history
+                && !deck.get_sequential()
                 && !self.player_failed
                 && self.resume_at.is_none()
                 && self.seek.is_none()
@@ -536,23 +757,24 @@ impl Session {
         match response {
             Response::Source(result) => match result {
                 Ok(sources) => {
-                    if let Some(stream) = &sources.stream {
-                        let label = if sources.resolution.is_empty() {
-                            "Streaming".to_owned()
-                        } else {
-                            format!("Auto · {}", sources.resolution)
-                        };
-                        self.choices.push(Choice::new(label, stream.clone()));
+                    if self.transport(app).get_audio_only() {
+                        self.choices = quality::initial(&sources, false, 0);
+                        self.publish_choices(app);
+                        self.play_source(app);
+                    } else {
+                        let height = self.current.as_ref().map_or(0, |entry| entry.height);
+                        self.add_video_choices(app, quality::initial(&sources, true, height));
                     }
-                    if let Some(original) = &sources.original
-                        && sources.stream != sources.original
-                    {
-                        self.choices
-                            .push(Choice::new("Original".into(), original.clone()));
+                }
+                Err(error)
+                    if self
+                        .current
+                        .as_ref()
+                        .is_some_and(|item| item.kind == Kind::Video) =>
+                {
+                    if let Some(start) = &mut self.opening {
+                        start.error = Some(error.to_string());
                     }
-                    self.publish_choices(app);
-                    self.sources = Some(sources);
-                    self.play_source(app);
                 }
                 Err(error) => {
                     self.player_failed = true;
@@ -583,12 +805,10 @@ impl Session {
             match pending.try_recv() {
                 Ok(response) => self.receive(app, response),
                 Err(mpsc::TryRecvError::Empty) => self.pending = Some(pending),
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    self.player_failed = true;
-                    self.transport(app).set_source_failed(true);
-                    self.transport(app)
-                        .set_player_status("Could not open the file.".into());
-                }
+                Err(mpsc::TryRecvError::Disconnected) => self.receive(
+                    app,
+                    Response::Source(Err(anyhow::anyhow!("Could not open the file."))),
+                ),
             }
         }
         if self.current.is_some() {
@@ -599,18 +819,44 @@ impl Session {
             }
         }
         self.extras(app);
-        if self.resume_deadline.is_some_and(|d| Instant::now() > d) {
-            if let Some((index, position)) = self.rollback.take() {
-                self.quality_index = index;
-                self.resume_at = Some(position);
-                self.seek = None;
-                self.serial += 1;
-                self.publish_choices(app);
-                self.play_source(app);
-                self.transport(app)
-                    .invoke_feedback("Restored previous quality".into());
-                return;
+        if let Some(start) = &mut self.opening
+            && self.checking.is_none()
+        {
+            let pending = self.pending.is_some() || self.choices_rx.is_some();
+            match start.select(&self.choices, pending, Instant::now()) {
+                StartAction::Wait => {}
+                StartAction::Play(index) => {
+                    if start.tried.len() > 1 {
+                        self.serial += 1;
+                        self.resume_at = self.seek.take().map(|seek| seek.target).or(start.resume);
+                        self.rate_pending = true;
+                        let label = &self.choices[index].label;
+                        self.transport(app)
+                            .invoke_feedback(format!("Trying {label}").into());
+                    }
+                    self.quality_index = index;
+                    self.publish_choices(app);
+                    self.update_preview_sources(app);
+                    self.play_source(app);
+                    return;
+                }
+                StartAction::Failed => {
+                    let message = start
+                        .error
+                        .take()
+                        .unwrap_or_else(|| "Could not open a playable stream.".into());
+                    self.opening = None;
+                    self.remember_interruption(self.transport(app).get_position());
+                    self.command(Control::Stop);
+                    let deck = self.transport(app);
+                    deck.set_source_failed(true);
+                    deck.set_is_playing(false);
+                    deck.set_player_status(message.into());
+                    return;
+                }
             }
+        }
+        if self.resume_deadline.is_some_and(|d| Instant::now() > d) {
             self.resume_deadline = None;
             self.resume_at = None;
             self.transport(app).set_resume_from("".into());
@@ -620,22 +866,99 @@ impl Session {
             self.command(Control::SetPlaying(!self.paused));
         }
         let Some(player) = &self.player else { return };
+        let mut sample = None;
         while let Ok(update) = player.states.try_recv() {
             match update {
+                Playback::Sequential { serial } if serial == self.serial => {
+                    let restoring = self.resume_at.take().is_some();
+                    self.resume_deadline = None;
+                    self.rate_pending = false;
+                    let deck = self.transport(app);
+                    deck.set_sequential(true);
+                    // Without the end of the file, TS duration is a moving
+                    // bitrate estimate. It can reject a matching quality.
+                    deck.set_duration(self.current.as_ref().map_or(0., |e| e.seconds as f32));
+                    deck.set_film_open(false);
+                    deck.set_scrubbing(false);
+                    deck.set_speed_index(0);
+                    deck.set_resume_from("".into());
+                    if restoring {
+                        deck.invoke_feedback("Resume unavailable on this stream".into());
+                        self.command(Control::SetPlaying(!self.paused));
+                    }
+                }
+                Playback::Buffered { serial, spans } if serial == self.serial => {
+                    self.spans = spans;
+                    self.transport(app).set_buffer_spans(model(
+                        self.spans
+                            .iter()
+                            .map(|&(a, b)| crate::BufferSpan {
+                                start: a as f32 / SCALE as f32,
+                                end: b as f32 / SCALE as f32,
+                            })
+                            .collect(),
+                    ));
+                }
                 Playback::Status {
                     serial,
                     position,
                     duration,
                     buffer_percent,
+                    bytes_per_second,
+                    waiting_for_frame,
                     message,
                 } if serial == self.serial => {
                     let deck = self.transport(app);
+                    if deck.get_adaptive()
+                        && deck.get_auto_available()
+                        && !deck.get_sequential()
+                        && !deck.get_audio_only()
+                        && !self.paused
+                        && self.opening.is_none()
+                        && self.seek.is_none()
+                        && self.resume_at.is_none()
+                        && !deck.get_scrubbing()
+                        && self.checking.is_none()
+                        && !self.player_failed
+                        && !waiting_for_frame
+                        && duration > 0.
+                        && duration - position > 5.
+                    {
+                        let here = (position / duration * SCALE as f32) as i32;
+                        let ahead = self
+                            .spans
+                            .iter()
+                            .find(|(a, b)| *a <= here && *b >= here)
+                            .map(|(_, end)| (*end - here) as f32 / SCALE as f32 * duration);
+                        sample = Some(Observation {
+                            percent: buffer_percent,
+                            bytes_per_second,
+                            speed: RATES[deck.get_speed_index().clamp(0, 5) as usize],
+                            ahead,
+                        });
+                    }
                     deck.set_buffer_percent(buffer_percent);
+                    let rate = if buffer_percent < 100 && self.checking.is_none() {
+                        format_rate(bytes_per_second)
+                    } else {
+                        String::new()
+                    };
+                    if deck.get_read_speed() != rate {
+                        deck.set_read_speed(rate.into());
+                    }
                     if deck.get_audio_only() && (duration > 0.0 || position > 0.0) {
                         deck.set_loading_source(false);
                     }
-                    if duration > 0.0 {
+                    if duration > 0.0 && !deck.get_sequential() {
                         deck.set_duration(duration);
+                    }
+                    // A transport stream can report duration before its
+                    // paused decoder is ready. Don't flush the new pipeline
+                    // in the middle of decoding its first frame.
+                    if self.resume_at.is_some()
+                        && self.opening.as_ref().is_some_and(|start| !start.prerolled)
+                    {
+                        continue;
                     }
                     if duration > 0. && self.rate_pending {
                         let speed = deck.get_speed_index() as usize;
@@ -653,22 +976,34 @@ impl Session {
                         self.resume_until = Some(Instant::now() + Duration::from_secs(8));
                     }
                     if self.resume_at.is_some()
-                        || self
-                            .seek
-                            .as_ref()
-                            .is_some_and(|seek| !seek.settled(position, Instant::now()))
+                        || self.seek.as_ref().is_some_and(|seek| {
+                            waiting_for_frame || !seek.settled(position, Instant::now())
+                        })
                     {
                         continue;
                     }
-                    self.seek = None;
+                    if self.seek.take().is_some() {
+                        self.transport(app).set_seek_preview(Default::default());
+                    }
                     self.resume_deadline = None;
-                    self.rollback = None;
                     let deck = self.transport(app);
                     deck.set_position(position);
-                    deck.set_player_status(message.into());
+                    if self.checking.is_none() {
+                        deck.set_player_status(message.into());
+                    }
                 }
-                Playback::RateFailed { serial } if serial == self.serial => {
-                    self.transport(app).set_speed_index(0);
+                Playback::RateFailed {
+                    serial,
+                    requested,
+                    retained,
+                } if serial == self.serial
+                    && RATES.get(self.preferred_speed as usize) == Some(&requested) =>
+                {
+                    // A declined change keeps the previous rate in GStreamer.
+                    // Report that rate, even when the failed request was 1×.
+                    self.preferred_speed =
+                        RATES.iter().position(|&r| r == retained).unwrap_or(0) as i32;
+                    self.transport(app).set_speed_index(self.preferred_speed);
                     self.transport(app)
                         .invoke_feedback("Speed unavailable".into());
                 }
@@ -679,10 +1014,7 @@ impl Session {
                 }
                 Playback::SeekFailed { serial } if serial == self.serial => {
                     self.seek = None;
-                    if self.rollback.is_some() {
-                        self.resume_deadline = Some(Instant::now());
-                        return;
-                    }
+                    self.transport(app).set_seek_preview(Default::default());
                     self.transport(app)
                         .invoke_feedback("Cannot seek this stream".into());
                 }
@@ -698,15 +1030,16 @@ impl Session {
                     ));
                 }
                 Playback::Failed { serial, message } if serial == self.serial => {
-                    self.seek = None;
-                    if self.rollback.is_some() {
-                        self.resume_deadline = Some(Instant::now());
+                    if let Some(start) = &mut self.opening {
+                        start.error = Some(message.to_owned());
+                        start.deadline = Some(Instant::now());
                         return;
                     }
-                    self.resume_deadline = None;
-                    self.player_failed = true;
+                    self.remember_interruption(self.transport(app).get_position());
                     self.transport(app).set_is_playing(false);
                     self.transport(app).set_player_status(message.into());
+                    self.transport(app).set_source_failed(true);
+                    return;
                 }
                 _ => {}
             }
@@ -717,7 +1050,7 @@ impl Session {
             .and_then(|seek| seek.take_due(Instant::now()))
         {
             self.command(Control::Seek(target));
-            if !self.paused && !self.scrub_hold {
+            if !self.paused && !self.scrub_hold && self.checking.is_none() {
                 self.command(Control::SetPlaying(true));
             }
         }
@@ -726,7 +1059,7 @@ impl Session {
         let hold = self.transport(app).get_scrubbing() && !self.paused && !self.player_failed;
         if hold != self.scrub_hold {
             self.scrub_hold = hold;
-            if !self.paused && !self.player_failed {
+            if !self.paused && !self.player_failed && self.checking.is_none() {
                 self.command(Control::SetPlaying(!hold));
             }
         }
@@ -734,10 +1067,21 @@ impl Session {
             .frame
             .try_lock()
             .ok()
-            .and_then(|mut frame| frame.take());
-        if let Some(frame) = frame
-            && frame.serial == self.serial
+            .and_then(|mut frame| frame.take())
+            .filter(|frame| frame.serial == self.serial);
+        if frame.is_some()
+            && let Some(start) = &mut self.opening
         {
+            start.prerolled = true;
+        }
+        if let Some(frame) = frame
+            && self.resume_at.is_none()
+            && self
+                .seek
+                .as_ref()
+                .is_none_or(|seek| seek.accepts_frame(frame.second))
+        {
+            self.opening = None;
             self.timeline.record(frame.second, &frame.pixels);
             self.transport(app).set_frame(to_image(&frame.pixels));
             self.transport(app).set_show_frame(true);
@@ -753,6 +1097,27 @@ impl Session {
         if self.transport(app).get_source_failed() != self.player_failed {
             self.transport(app).set_source_failed(self.player_failed);
         }
+        if let Some(observation) = sample
+            && !self.paused
+            && !self.player_failed
+            && let Some(index) = self.adaptive.sample(
+                Instant::now(),
+                &self.choices,
+                self.quality_index,
+                observation,
+            )
+        {
+            self.quality(app, index);
+        }
+    }
+}
+
+fn format_rate(bytes: u64) -> String {
+    match bytes {
+        0 => String::new(),
+        1..1024 => format!("{bytes} B/s"),
+        1024..1048576 => format!("{:.1} KB/s", bytes as f64 / 1024.),
+        _ => format!("{:.2} MB/s", bytes as f64 / (1024. * 1024.)),
     }
 }
 
@@ -779,17 +1144,32 @@ impl Controller {
         }
     }
 
+    fn remember_viewer(&mut self, item: &Session) {
+        if let Some(window) = &item.window {
+            self.desktop.capture(
+                if window.get_details_only() {
+                    "details"
+                } else {
+                    "player"
+                },
+                window.window(),
+            );
+        }
+    }
+
     fn close_player(&mut self, app: &Workspace, id: u64) {
         if id == 0 {
             self.inline.stop(app);
         } else if let Some(mut item) = self.viewers.remove(&id) {
+            self.remember_viewer(&item);
             item.stop(app);
         }
     }
 
     pub(super) fn close_players(&mut self, app: &Workspace) {
         self.inline.stop(app);
-        for (_, mut item) in self.viewers.drain() {
+        for (_, mut item) in std::mem::take(&mut self.viewers) {
+            self.remember_viewer(&item);
             item.stop(app);
         }
     }
@@ -819,6 +1199,7 @@ impl Controller {
             .map(|(id, s)| (*id, s))
             .chain(std::iter::once((0, &mut self.inline)))
         {
+            session.timeline.suspended = other != id;
             if other != id && session.next_at.take().is_some() {
                 session.paused = true;
             }
@@ -856,11 +1237,7 @@ impl Controller {
         let Some(session) = self.session(id) else {
             return;
         };
-        if !session
-            .current
-            .as_ref()
-            .is_some_and(|e| e.kind == Kind::Video)
-        {
+        if !session.has_video() {
             self.notice(app, "Open a video before adding subtitles.".into());
             return;
         }
@@ -876,24 +1253,56 @@ impl Controller {
         });
     }
 
+    // A gallery job may finish after the video window opens. The caller
+    // checks account generation, and this key includes the file revision.
+    pub(super) fn show_loading_cover(&self, app: &Workspace, key: &str, image: &Image) {
+        for item in self.viewers.values().chain(std::iter::once(&self.inline)) {
+            let Some(entry) = &item.current else { continue };
+            let deck = item.transport(app);
+            if entry.kind == Kind::Video
+                && deck.get_loading_source()
+                && !deck.get_show_frame()
+                && deck.get_poster().size().width == 0
+                && self.job(entry).key() == key
+            {
+                deck.set_poster(image.clone());
+            }
+        }
+    }
+
     fn start_file(&mut self, app: &Workspace, id: u64, entry: Entry) {
-        if matches!(entry.kind, Kind::Audio | Kind::Video) {
+        let history = self.library.position(&entry);
+        let Some(session) = self.session(id) else {
+            return;
+        };
+        let (resume, paused) = session.restart_point(&entry, history);
+        if !paused && matches!(entry.kind, Kind::Audio | Kind::Video) {
             self.pause_others(id);
         }
         let cloud = self.cloud.clone();
         let http = self.http.clone();
-        let resume = self.library.position(&entry);
+        let strip_source = (entry.kind == Kind::Video && self.account.is_some())
+            .then(|| self.thumbnails.strip_source(self.job(&entry), http.clone()));
+        let preview_mode = self.library.preview_mode;
+        let adaptive = self.library.adaptive;
+        let poster = self.preview(&entry).unwrap_or_default();
         let (speed, mode, fit) = (self.library.speed, self.library.mode, self.library.fit);
         let Some(session) = self.session(id) else {
             return;
         };
         session.resume_at = resume;
+        session.paused = paused;
+        session.preferred_speed = speed;
         session.resume_until = None;
         let deck = session.transport(app);
         deck.set_speed_index(speed);
         deck.set_play_mode(mode);
         deck.set_fit_mode(fit);
+        deck.set_preview_mode(preview_mode);
+        deck.set_adaptive(adaptive);
+        deck.set_poster(poster);
         session.request_source(app, entry, cloud, http);
+        session.timeline.source = strip_source;
     }
 
     pub(super) fn open_inline(&mut self, app: &Workspace, entry: Entry) {
@@ -902,7 +1311,7 @@ impl Controller {
             .current
             .as_ref()
             .is_some_and(|current| current.id == entry.id)
-            && self.inline.sources.is_some()
+            && !self.inline.choices.is_empty()
             && !self.inline.player_failed
         {
             if self.inline.paused {
@@ -959,7 +1368,10 @@ impl Controller {
         let owner = state.clone();
         window.window().on_close_requested(move || {
             if let Some(state) = owner.upgrade() {
-                state.borrow_mut().viewers.remove(&id);
+                let mut state = state.borrow_mut();
+                if let Some(item) = state.viewers.remove(&id) {
+                    state.remember_viewer(&item);
+                }
             }
             slint::CloseRequestResponse::HideWindow
         });
@@ -979,7 +1391,7 @@ impl Controller {
             if let (Some(state), Some(app)) = (state.upgrade(), main.upgrade()) {
                 let mut state = state.borrow_mut();
                 let tools = app.global::<Tools>();
-                if state.busy || tools.get_shown() || tools.get_working() {
+                if state.busy || app.get_modal_open() || tools.get_working() {
                     state.notice(&app, "Finish the current action before downloading.".into());
                     return;
                 }
@@ -991,6 +1403,8 @@ impl Controller {
             }
         });
         window.show()?;
+        self.desktop
+            .restore(if details { "details" } else { "player" }, window.window());
         self.select(app, Some(entry.clone()));
         let mut session = Session {
             window: Some(window),
@@ -1039,6 +1453,7 @@ impl Controller {
             };
             if session.player_failed {
                 if let Some(entry) = session.current.clone() {
+                    let entry = state.lookup(&entry.id).unwrap_or(entry);
                     state.start_file(&app, id, entry);
                 }
             } else if !session.transport(&app).get_picture_mode() && session.current.is_some() {
@@ -1046,11 +1461,14 @@ impl Controller {
                 session.ignore_history = false;
                 session.transport(&app).set_next_in(0);
                 session.paused = !session.paused;
+                session.adaptive.reset(Instant::now(), 3);
                 let playing = !session.paused;
                 let deck = session.transport(&app);
                 deck.set_is_playing(playing);
                 deck.invoke_feedback(if playing { "Play" } else { "Pause" }.into());
-                session.command(Control::SetPlaying(playing && !session.scrub_hold));
+                session.command(Control::SetPlaying(
+                    playing && !session.scrub_hold && session.checking.is_none(),
+                ));
                 if playing {
                     state.pause_others(id);
                 }
@@ -1072,26 +1490,35 @@ impl Controller {
             }
             deck.set_fullscreen_player(full);
         });
+        bind!(on_adapt, |state, app, enabled| {
+            state.library.adaptive = enabled;
+            state.library.changed();
+            if let Some(session) = state.session(id) {
+                session.adaptive = Adaptive::default();
+                session.transport(&app).set_adaptive(enabled);
+                if !enabled {
+                    session.cancel_switch(&app);
+                } else if session
+                    .choices
+                    .get(session.quality_index)
+                    .is_some_and(|c| c.height.is_none_or(|h| h > 1080))
+                    && let Some(&index) = quality::startup_order(&session.choices, true).first()
+                {
+                    session.quality(&app, index);
+                }
+            }
+            state.save_library(&app, true);
+        });
         bind!(on_change_quality, |state, app, index| {
             if let Some(session) = state.session(id) {
-                session.quality(&app, index as usize, false);
-            }
-        });
-        bind!(on_prepare_quality, |state, app| {
-            if let Some(session) = state.session(id)
-                && let Some(index) = session.local_index
-            {
-                session.quality(&app, index, true);
+                session.transport(&app).set_adaptive(false);
+                session.quality(&app, index as usize);
             }
         });
         bind!(on_cancel_quality, |state, app| {
             if let Some(session) = state.session(id) {
-                session.checking = None;
-                session.local_index = None;
-                let deck = session.transport(&app);
-                deck.set_can_prepare(false);
-                deck.set_checking(false);
-                deck.set_quality_note("".into());
+                session.adaptive.reset(Instant::now(), 15);
+                session.cancel_switch(&app);
             }
         });
         bind!(on_speed, |state, app, index| {
@@ -1099,6 +1526,7 @@ impl Controller {
                 && let Some(session) = state.session(id)
             {
                 session.command(Control::Speed(*rate));
+                session.preferred_speed = index;
                 session.transport(&app).set_speed_index(index);
                 state.library.speed = index;
                 state.library.changed();
@@ -1111,6 +1539,16 @@ impl Controller {
                 session.next_at = None;
                 session.transport(&app).set_next_in(0);
             }
+        });
+        bind!(on_previews, |state, app, index| {
+            state.library.preview_mode = index.clamp(0, 2);
+            state.library.changed();
+            for session in state.viewers.values().chain(std::iter::once(&state.inline)) {
+                session
+                    .transport(&app)
+                    .set_preview_mode(state.library.preview_mode);
+            }
+            state.save_library(&app, true);
         });
         bind!(on_fit, |state, _app, index| {
             state.library.fit = index;
@@ -1197,6 +1635,73 @@ impl Controller {
 mod tests {
     use super::*;
 
+    fn streams(resolution: &str) -> Vec<Choice> {
+        quality::initial(
+            &Sources {
+                original: crate::cloud::https_url("https://example.org/original"),
+                stream: crate::cloud::https_url(&format!("https://example.org/{resolution}")),
+                resolution: resolution.to_owned(),
+            },
+            true,
+            0,
+        )
+    }
+
+    #[test]
+    fn startup_waits_briefly_for_1080p_without_opening_the_original() {
+        let now = Instant::now();
+        let mut start = VideoStart::default();
+        let mut choices = streams("720p");
+        assert_eq!(start.select(&choices, true, now), StartAction::Wait);
+        assert!(start.tried.is_empty());
+        quality::merge(&mut choices, streams("1080p"));
+        let later = now + Duration::from_millis(1800);
+        assert_eq!(start.select(&choices, false, later), StartAction::Play(2));
+        assert_eq!(start.tried, [2]);
+
+        let mut immediate = VideoStart::default();
+        assert_eq!(
+            immediate.select(&streams("1080p"), true, now),
+            StartAction::Play(1)
+        );
+    }
+
+    #[test]
+    fn late_choices_cannot_restart_playback_and_failed_sources_are_not_retried() {
+        let now = Instant::now();
+        let mut start = VideoStart::default();
+        let mut choices = streams("720p");
+        assert_eq!(start.select(&choices, true, now), StartAction::Wait);
+        let delayed = now + Duration::from_millis(1800);
+        assert_eq!(start.select(&choices, true, delayed), StartAction::Wait);
+        let later = now + QUALITY_GRACE;
+        assert_eq!(start.select(&choices, true, later), StartAction::Play(0));
+        quality::merge(&mut choices, streams("1080p"));
+        assert_eq!(start.select(&choices, false, later), StartAction::Wait);
+        start.prerolled = true;
+        start.deadline = Some(later);
+        assert_eq!(start.select(&choices, false, later), StartAction::Play(2));
+        assert!(!start.prerolled);
+        let expired = later + Duration::from_secs(16);
+        assert_eq!(start.select(&choices, false, expired), StartAction::Play(1));
+        start.deadline = Some(expired);
+        assert_eq!(start.select(&choices, false, expired), StartAction::Failed);
+    }
+
+    #[test]
+    fn loading_keeps_the_cover_until_the_requested_frame_arrives() {
+        let now = Instant::now();
+        let mut seek = PendingSeek::new(75.4, 90., now, false);
+        assert!(!seek.accepts_frame(Some(75)));
+        assert_eq!(seek.take_due(now), Some(75.4));
+        assert!(!seek.accepts_frame(Some(0)));
+        assert!(seek.accepts_frame(Some(75)));
+        assert!(seek.accepts_frame(Some(74)));
+        assert_eq!(format_rate(0), "");
+        assert_eq!(format_rate(1536), "1.5 KB/s");
+        assert_eq!(format_rate(1572864), "1.50 MB/s");
+    }
+
     #[test]
     fn repeated_skips_keep_the_latest_target_until_the_decoder_catches_up() {
         let now = Instant::now();
@@ -1227,6 +1732,60 @@ mod tests {
     }
 
     #[test]
+    fn failed_jump_keeps_the_requested_frame_and_transport_across_retries() {
+        let entry = Entry {
+            id: "sample".into(),
+            revision: "v1".into(),
+            kind: Kind::Video,
+            ..Entry::root()
+        };
+        for paused in [true, false] {
+            let mut session = Session {
+                paused,
+                current: Some(entry.clone()),
+                seek: Some(PendingSeek::new(74.25, 96., Instant::now(), false)),
+                ..Session::default()
+            };
+            let history = Some(36.4);
+            session.remember_interruption(36.4);
+            assert!(session.seek.is_none());
+            assert_eq!(
+                session.restart_point(&entry, history),
+                (Some(74.25), paused)
+            );
+            // A second failure while re-opening reports zero. This is not
+            // a new playhead and must not erase the pending recovery.
+            session.remember_interruption(0.);
+            assert_eq!(
+                session.restart_point(&entry, history),
+                (Some(74.25), paused)
+            );
+            let changed = Entry {
+                revision: "v2".into(),
+                ..entry.clone()
+            };
+            let other = Entry {
+                id: "another".into(),
+                ..entry.clone()
+            };
+            assert_eq!(session.restart_point(&changed, None), (None, false));
+            assert_eq!(session.restart_point(&other, Some(5.)), (Some(5.), false));
+            session.player_failed = false;
+            assert_eq!(session.restart_point(&entry, history), (history, false));
+        }
+    }
+
+    #[test]
+    fn retry_uses_the_live_playhead_unless_there_is_a_pending_seek() {
+        let mut session = Session::default();
+        session.remember_interruption(52.125);
+        assert_eq!(session.resume_at, Some(52.125));
+        session.seek = Some(PendingSeek::new(0., 90., Instant::now(), false));
+        session.remember_interruption(52.125);
+        assert_eq!(session.resume_at, Some(0.));
+    }
+
+    #[test]
     fn opening_a_second_video_pauses_other_players_including_pending_requests() {
         let mut controller = Controller::new(PathBuf::new(), PathBuf::new()).unwrap();
         let session = |kind| Session {
@@ -1243,7 +1802,9 @@ mod tests {
         controller.pause_others(2);
         assert!(controller.inline.paused);
         assert!(controller.viewers[&1].paused);
+        assert!(controller.viewers[&1].timeline.suspended);
         assert!(!controller.viewers[&2].paused);
+        assert!(!controller.viewers[&2].timeline.suspended);
         assert!(!controller.viewers[&3].paused);
     }
 }

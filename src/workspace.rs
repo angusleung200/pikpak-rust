@@ -1,4 +1,4 @@
-use crate::cloud::{Cloud, Entry, Kind, Page, SortBy, SortOrder, Sources, xdg};
+use crate::cloud::{self, Cloud, Entry, Kind, Page, SortBy, SortOrder, Sources, xdg};
 use crate::media::Pixels;
 use crate::thumbnails::{Job, Thumbnails, https_client, remote_image};
 use crate::{
@@ -21,10 +21,16 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+mod catalog;
+mod clipboard;
+mod desktop;
 mod library;
 mod manage;
 mod playback;
+mod rename;
+mod tabs;
 mod timeline;
+mod transfers;
 use playback::Session;
 
 const FIELDS: [SortBy; 4] = [SortBy::Name, SortBy::Modified, SortBy::Size, SortBy::Type];
@@ -112,11 +118,12 @@ struct Location {
 
 struct Visit {
     location: Location,
-    gallery: Page,
+    gallery: Option<Page>,
     selection: Option<Entry>,
     anchor: Option<ScrollAnchor>,
 }
 
+#[derive(Clone)]
 struct ScrollAnchor {
     id: String,
     offset: f32,
@@ -204,11 +211,18 @@ struct Controller {
     location: Location,
     gallery: Page,
     history: VecDeque<Visit>,
+    tabs: tabs::Tabs,
+    pending_restore: Option<tabs::Restore>,
+    catalog: catalog::Catalog,
+    clipboard: clipboard::Clipboard,
+    reveal: Option<String>,
     settings_path: PathBuf,
     settings: BrowseSettings,
     volume_changed: Option<Instant>,
     pending_magnets: VecDeque<Result<String>>,
     dropped_torrents: Vec<PathBuf>,
+    uploads: Option<PendingUploads>,
+    rename: rename::RenameState,
     request: u64,
     fetching_more: bool,
     cursors: HashSet<String>,
@@ -216,6 +230,7 @@ struct Controller {
     selected: Option<Entry>,
     marked: HashSet<String>,
     manager: manage::Manager,
+    transfers: transfers::Queue,
     library: library::Library,
     previews: HashMap<String, Image>,
     unavailable: HashMap<String, Instant>,
@@ -227,12 +242,20 @@ struct Controller {
     inline: Session,
     viewers: HashMap<u64, Session>,
     next_window: u64,
+    desktop: desktop::Desktop,
+}
+
+struct PendingUploads {
+    paths: Vec<PathBuf>,
+    changed: Instant,
+    destination: Entry,
 }
 
 impl Controller {
     fn new(profile: PathBuf, cache: PathBuf) -> Result<Self> {
         let settings_path = profile.join("view.json");
         let settings = BrowseSettings::read(&settings_path);
+        let desktop = desktop::Desktop::start(profile.join("desktop.json"));
         let cloud = Cloud::new(profile);
         let http = https_client()?;
         let (output, incoming) = mpsc::channel();
@@ -251,17 +274,25 @@ impl Controller {
             },
             folders: HashMap::from([(String::new(), Folder::new(Entry::root(), None))]),
             history: VecDeque::new(),
+            tabs: tabs::Tabs::default(),
+            pending_restore: None,
+            catalog: catalog::Catalog::default(),
+            clipboard: clipboard::Clipboard::default(),
+            reveal: None,
             settings_path,
             settings,
             volume_changed: None,
             pending_magnets: VecDeque::new(),
             dropped_torrents: Vec::new(),
+            uploads: None,
+            rename: rename::RenameState::default(),
             request: 0,
             fetching_more: false,
             cursors: HashSet::new(),
             selected: None,
             marked: HashSet::new(),
             manager: manage::Manager::default(),
+            transfers: transfers::Queue::default(),
             library: library::Library::default(),
             previews: HashMap::new(),
             unavailable: HashMap::new(),
@@ -272,6 +303,7 @@ impl Controller {
             inline: Session::default(),
             viewers: HashMap::new(),
             next_window: 0,
+            desktop,
         })
     }
 
@@ -360,6 +392,7 @@ impl Controller {
             self.gallery.next.clone()
         } else {
             self.request += 1;
+            self.reveal = None;
             self.cursors.clear();
             self.fetching_more = false;
             self.busy = true;
@@ -420,12 +453,7 @@ impl Controller {
     }
 
     fn remember(&mut self, app: &Workspace) {
-        let visit = Visit {
-            location: self.location.clone(),
-            gallery: self.gallery.clone(),
-            selection: self.selected.clone(),
-            anchor: self.anchor(app),
-        };
+        let visit = self.snapshot(app);
         if self.history.len() >= 16 {
             self.history.pop_front();
         }
@@ -437,17 +465,11 @@ impl Controller {
             return;
         }
         if let Some(visit) = self.history.pop_back() {
+            self.reveal = None;
             self.request += 1;
             self.fetching_more = false;
             self.cursors.clear();
-            self.location = visit.location;
-            self.show_entries(visit.gallery, false);
-            self.render_location(app);
-            self.select(app, visit.selection);
-            self.restore_anchor(app, visit.anchor);
-            if !self.gallery.next.is_empty() {
-                self.load(app, self.location.clone(), true);
-            }
+            self.restore_visit(app, visit, HashSet::new());
         }
     }
 
@@ -731,6 +753,7 @@ impl Controller {
         }
         app.set_path(model(names));
         app.set_title_text(title.into());
+        self.render_tabs(app);
         app.set_status("".into());
         self.location.filters.apply(app);
         app.set_searching(!self.location.query.is_empty() || self.location.filters.active());
@@ -848,6 +871,7 @@ impl Controller {
     }
 
     fn select(&mut self, app: &Workspace, entry: Option<Entry>) {
+        self.pending_restore = None;
         self.preview_viewport = None;
         self.selected = entry;
         if self.marked.is_empty() {
@@ -978,10 +1002,17 @@ impl Controller {
         self.fetching_more = false;
         self.pending_magnets.clear();
         self.dropped_torrents.clear();
+        self.uploads = None;
+        self.reset_rename(app);
         self.save_library(app, true);
         self.library = library::Library::default();
         self.library.shortcuts(app);
         self.manager = manage::Manager::default();
+        self.transfers = transfers::Queue::default();
+        self.transfers.present(app);
+        app.global::<crate::Transfers>().set_shown(false);
+        self.clipboard = clipboard::Clipboard::default();
+        app.set_drag_token(self.clipboard.token().into());
         self.thumbnails.reset(self.account.take().as_deref());
         self.gallery = Page {
             entries: Vec::new(),
@@ -991,7 +1022,11 @@ impl Controller {
         self.folders
             .insert(String::new(), Folder::new(Entry::root(), None));
         self.location = Location::default();
+        self.reveal = None;
         self.history.clear();
+        self.tabs = tabs::Tabs::default();
+        self.pending_restore = None;
+        self.catalog.clear(app);
         self.marked.clear();
         self.previews.clear();
         self.unavailable.clear();
@@ -1017,6 +1052,11 @@ impl Controller {
                 if !append && location != self.location {
                     self.remember(app);
                 }
+                if location != self.location {
+                    self.pending_restore = None;
+                }
+                let pending = self.pending_restore.take();
+                let draft = (pending.is_some() && !append).then(|| app.get_search_text());
                 let anchor = append.then(|| self.anchor(app)).flatten();
                 let keep = if self.location == location {
                     self.selected.clone()
@@ -1045,6 +1085,26 @@ impl Controller {
                     }
                 }
                 self.restore_anchor(app, anchor);
+                if let Some(draft) = draft {
+                    app.set_search_text(draft);
+                }
+                if let Some(restore) = pending {
+                    self.restore_selection(app, restore);
+                }
+                if let Some(id) = self.reveal.as_deref() {
+                    if let Some(index) = self.gallery.entries.iter().position(|item| item.id == id)
+                    {
+                        self.reveal = None;
+                        self.select_index(app, index as i32);
+                        app.invoke_focus_library();
+                    } else if self.gallery.next.is_empty() {
+                        self.reveal = None;
+                        self.notice(
+                            app,
+                            "The item moved or was removed. Refresh the local index.".into(),
+                        );
+                    }
+                }
                 if !self.gallery.next.is_empty() {
                     self.load(app, self.location.clone(), true);
                 }
@@ -1210,16 +1270,35 @@ impl Controller {
         }
     }
 
+    fn hide_to_tray(&mut self, app: &Workspace) {
+        if !self.desktop.hide(app.window()) {
+            self.notice(app, "System tray unavailable. The window will stay open. Ubuntu needs an AppIndicator tray host.".into());
+        }
+    }
+
+    fn request_quit(&mut self, app: &Workspace) -> bool {
+        if app.global::<crate::RenameTools>().get_started()
+            && app.global::<crate::RenameTools>().get_working()
+        {
+            self.desktop.show(app.window());
+            return false;
+        }
+        if self.block_transfer_close(app) {
+            self.desktop.show(app.window());
+            return false;
+        }
+        self.desktop.capture("workspace", app.window());
+        if self.volume_changed.take().is_some() {
+            self.save_settings(app);
+        }
+        self.close_players(app);
+        self.save_library(app, true);
+        let _ = slint::quit_event_loop();
+        true
+    }
+
     fn activation(&mut self, app: &Workspace, argument: &str) {
-        app.window().set_minimized(false);
-        app.window().with_winit_window(|window| {
-            window.focus_window();
-            if !window.has_focus() {
-                window.request_user_attention(Some(
-                    slint::winit_030::winit::window::UserAttentionType::Informational,
-                ));
-            }
-        });
+        self.desktop.show(app.window());
         if argument.is_empty() {
             return;
         }
@@ -1240,6 +1319,20 @@ impl Controller {
     }
 
     fn tick(&mut self, app: &Workspace) {
+        for action in self.desktop.poll(app.window()) {
+            match action {
+                desktop::Action::Show => self.desktop.show(app.window()),
+                desktop::Action::Hide => self.hide_to_tray(app),
+                desktop::Action::Quit => {
+                    self.request_quit(app);
+                }
+                desktop::Action::Available(_) => {}
+            }
+        }
+        app.set_tray_available(self.desktop.available);
+        self.catalog.poll(app);
+        self.poll_rename(app);
+        self.tick_transfers(app);
         while let Ok(event) = self.incoming.try_recv() {
             self.handle(app, event);
         }
@@ -1267,6 +1360,18 @@ impl Controller {
                 }
                 Err(_) => self.notice(app, "Invalid magnet link. No download was started.".into()),
             }
+        }
+        if self.account.is_some()
+            && !self.busy
+            && !app.get_modal_open()
+            && !app.global::<Tools>().get_working()
+            && self
+                .uploads
+                .as_ref()
+                .is_some_and(|batch| batch.changed.elapsed() >= Duration::from_millis(150))
+            && let Some(batch) = self.uploads.take()
+        {
+            self.review_upload(app, batch.paths, batch.destination);
         }
         if self
             .volume_changed
@@ -1304,6 +1409,7 @@ impl Controller {
                 }
                 let picture = to_image(&pixels);
                 self.previews.insert(result.key.clone(), picture.clone());
+                self.show_loading_cover(app, &result.key, &picture);
                 self.update_gallery_art(app, &result.item_id, &result.key, picture);
             } else {
                 self.unavailable
@@ -1365,8 +1471,25 @@ pub fn run(
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("torrent"))
             {
                 state.dropped_torrents.push(path.clone());
-            } else {
+            } else if state.inline.has_video()
+                && path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("srt") || e.eq_ignore_ascii_case("vtt"))
+            {
                 state.subtitle(&app, 0, Some(path.clone()));
+            } else if state.account.is_some() {
+                let destination = state
+                    .folders
+                    .get(&state.location.folder)
+                    .map(|f| f.item.clone())
+                    .unwrap_or_else(Entry::root);
+                let batch = state.uploads.get_or_insert_with(|| PendingUploads {
+                    paths: Vec::new(),
+                    changed: Instant::now(),
+                    destination,
+                });
+                batch.changed = Instant::now();
+                batch.paths.push(path.clone());
             }
             return EventResult::PreventDefault;
         }
@@ -1400,6 +1523,50 @@ pub fn run(
         }};
     }
 
+    clipboard::bind(&app, &state);
+    bind!(app, on_clipboard_copy, |state, app, cut| {
+        state.copy_selection(&app, cut);
+    });
+    bind!(app, on_clipboard_paste, |state, app| {
+        state.paste_selection(&app);
+    });
+    bind!(app, on_drop_files, |state, app, data, folder, copy| {
+        state.drop_selection(&app, &data, &folder, copy);
+    });
+    bind!(app, on_drop_on_tab, |state, app, data, index, copy| {
+        state.drop_on_tab(&app, &data, index, copy);
+    });
+
+    bind!(app, on_pin_tab, |state, app| {
+        state.pin_tab(&app);
+    });
+    bind!(app, on_new_tab, |state, app, id| {
+        state.new_tab(&app, id.as_str());
+    });
+    bind!(app, on_switch_tab, |state, app, index| {
+        state.switch_tab(&app, index as usize);
+    });
+    bind!(app, on_close_tab, |state, app, index| {
+        state.close_tab(&app, index as usize);
+    });
+    let index_tools = app.global::<crate::IndexTools>();
+    bind!(index_tools, on_scan, |state, app| {
+        if state.account.is_some() {
+            state.catalog.start(&app, state.cloud.clone());
+        }
+    });
+    bind!(index_tools, on_cancel, |state, app| {
+        state.catalog.cancel(&app);
+    });
+    bind!(index_tools, on_search, |state, app| {
+        state.catalog.search(&app);
+    });
+    bind!(index_tools, on_page, |state, app, step| {
+        state.catalog.page(&app, step);
+    });
+    bind!(index_tools, on_reveal, |state, app, id| {
+        state.reveal_local(&app, id.as_str());
+    });
     bind!(app, on_account, |state, app| {
         state.account_action(&app);
     });
@@ -1505,18 +1672,19 @@ pub fn run(
             state.notice(&app, format!("Could not open the file window. {error}"));
         }
     });
+    bind!(app, on_hide_to_tray, |state, app| {
+        state.hide_to_tray(&app);
+    });
+    bind!(app, on_request_quit, |state, app| {
+        state.request_quit(&app);
+    });
     let owner = Rc::downgrade(&state);
     let weak = app.as_weak();
     app.window().on_close_requested(move || {
         if let (Some(app), Some(state)) = (weak.upgrade(), owner.upgrade()) {
-            let mut state = state.borrow_mut();
-            if state.volume_changed.take().is_some() {
-                state.save_settings(&app);
-            }
-            state.close_players(&app);
-            state.save_library(&app, true);
+            state.borrow_mut().request_quit(&app);
         }
-        slint::CloseRequestResponse::HideWindow
+        slint::CloseRequestResponse::KeepWindowShown
     });
     bind!(app, on_player_tab, |_state, app, play| {
         app.set_show_detail(true);
@@ -1527,12 +1695,17 @@ pub fn run(
         }
     });
     Controller::bind_transport(&app, app.global::<Transport>(), 0, Rc::downgrade(&state));
+    Controller::bind_rename(&app, Rc::downgrade(&state));
+    Controller::bind_transfers(&app, Rc::downgrade(&state));
 
     let tools = app.global::<Tools>();
     tools.on_batch_summary(|text| {
-        crate::operations::extras::Batch::parse(&text)
-            .summary()
-            .into()
+        let batch = crate::operations::extras::Batch::parse(&text);
+        crate::BatchSummary {
+            message: batch.summary().into(),
+            valid: batch.can_submit(),
+            single: batch.links.len() == 1,
+        }
     });
     bind!(tools, on_torrents, |state, app| {
         state.import_torrents(&app, None);
@@ -1542,6 +1715,15 @@ pub fn run(
     });
     bind!(tools, on_inspect, |state, app, id| {
         state.extra_action(&app, &id);
+    });
+    bind!(tools, on_task_filter, |state, app, index| {
+        state.task_filter(&app, index);
+    });
+    bind!(tools, on_toggle_record, |state, app, id| {
+        state.toggle_record(&app, id.as_str());
+    });
+    bind!(tools, on_confirm_records, |state, app| {
+        state.confirm_records(&app);
     });
     bind!(tools, on_toggle_shared, |state, app, id| {
         state.toggle_shared(&app, id.to_string());
@@ -1573,12 +1755,19 @@ pub fn run(
     bind!(tools, on_browse, |state, app, folder| {
         state.browse_local(&app, folder);
     });
+    tools.on_quota_help(|| {
+        thread::spawn(||{
+            let _=gio::AppInfo::launch_default_for_uri("https://mypikpak.com/zh-TW/help-center/transfer_quota/connected_apps_quota/difference_from_monthly_quota",None::<&gio::AppLaunchContext>);
+        });
+    });
     bind!(tools, on_authorize, |state, app| {
         state.authorize(&app);
     });
     bind!(tools, on_sign_out, |state, app| {
         state.close_tools(&app, false);
-        app.invoke_sign_out_dialog();
+        if !state.block_transfer_close(&app) {
+            app.invoke_sign_out_dialog();
+        }
     });
 
     state.borrow().render_tree(&app);
@@ -1600,7 +1789,8 @@ pub fn run(
             }
         },
     );
-    app.run()?;
+    app.show()?;
+    slint::run_event_loop_until_quit()?;
     Ok(())
 }
 

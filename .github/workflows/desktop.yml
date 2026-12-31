@@ -55,6 +55,8 @@ jobs:
             target/release/.fingerprint
             target/release/deps
           key: desktop-v1-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            desktop-v1-${{ matrix.target }}-
 
       - name: Install Ubuntu build dependencies
         if: runner.os == 'Linux'
@@ -62,7 +64,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential pkg-config desktop-file-utils \
             libglib2.0-dev libfontconfig-dev libxkbcommon-dev libgstreamer1.0-dev \
-            libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+            libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-alsa glib-networking libsoup-3.0-0
 
       - name: Install the universal macOS GStreamer SDK
         if: runner.os == 'macOS'
@@ -82,11 +85,21 @@ jobs:
       - name: Check and package the Ubuntu binary
         if: runner.os == 'Linux'
         run: |
+          python3 -B tests/test_bundle.py
           target/release/pikpak-rust --check-runtime
           bash package.sh
           mkdir -p dist
           mv target/pikpak-rust_*.deb dist/
           dpkg-deb --info dist/*.deb
+          deb_root=$(mktemp -d)
+          dpkg-deb --extract dist/*.deb "$deb_root"
+          XDG_CACHE_HOME="$deb_root/cold" "$deb_root/usr/bin/pikpak-rust" --check-bundle
+          # The runner also has a system decoder. A missing private plug-in must fail.
+          mv "$deb_root/usr/lib/pikpak-rust/runtime/lib/gstreamer-1.0/libgstlibav.so" "$deb_root/omitted.so"
+          if XDG_CACHE_HOME="$deb_root/negative" "$deb_root/usr/bin/pikpak-rust" --check-bundle; then
+            echo "Missing private decoder was not detected" >&2
+            exit 1
+          fi
 
       - name: Create the macOS application and disk image
         if: runner.os == 'macOS'
@@ -98,9 +111,7 @@ jobs:
         run: |
           $check = Start-Process -FilePath 'target\release\pikpak-rust.exe' -ArgumentList '--check-runtime' -Wait -PassThru
           if ($check.ExitCode -ne 0) { throw "Runtime check failed: $($check.ExitCode)" }
-          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
-          New-Item -ItemType Directory -Path dist | Out-Null
-          Compress-Archive -Path 'target\release\pikpak-rust.exe', 'LICENSE', 'README.md', 'README.zh-Hant.md' -DestinationPath "dist/pikpak-rust-$version-windows-$env:ARCH.zip"
+          ./.github/scripts/package-windows.ps1
 
       - name: Upload the native package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

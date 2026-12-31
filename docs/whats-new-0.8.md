@@ -11,10 +11,11 @@
 | Play the next item or repeat | In **Settings**, select **Auto next**, **Stop after item**, **Repeat one**, or **Loop playlist**. During the five-second countdown, cancel or start the next item immediately. |
 | Change speed | Choose 0.5×, 0.75×, 1×, 1.25×, 1.5×, or 2× in **Settings**. The app remembers speed, play mode, and sizing per account. |
 | Add subtitles | Drop a UTF-8 SRT or WebVTT file on the video or choose **Load SRT or VTT…** in **Settings**. Subtitles follow seeks and clear when you change videos. |
-| Switch quality | **Settings** lists the resolutions PikPak offers for this file and account. The player checks duration and seeking before resuming at the same position. |
+| Switch quality | In 0.8.5, videos prefer **1080p**. **Original** remains available when provided by PikPak. Choose a resolution in **Settings** to switch at the current position without a confirmation. Previews use the lowest usable stream. |
+| Loading | A cover or a nearby frame can appear while the video loads. The player shows buffering progress and read speed when available. |
 | Adjust the picture | Fit, crop, or stretch a video. For photos, zoom with the wheel or buttons, drag to pan, rotate in 90° steps, and click the percentage to reset. |
 
-If the player cannot verify seeking, **Prepare copy** lets you download that entire stream to a temporary folder. Check available disk space and bandwidth first. FFmpeg repackages the video without re-encoding it. You can cancel or keep the original stream if preparation fails. Switching files or closing the player normally removes the copy.
+**Allow full temporary downloads** is off by default and resets for each new file. If you turn it on and a stream cannot seek directly, the player can download the entire selected rendition to a private temporary folder. FFmpeg repackages it without re-encoding. Choose **Cancel** to stop. Closing the player normally or switching files removes temporary copies.
 
 ## Search and shortcuts
 

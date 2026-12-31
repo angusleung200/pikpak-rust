@@ -17,6 +17,8 @@ export struct ToolRow {
     checked: bool,
 }
 
+export struct BatchSummary { message: string, valid: bool, single: bool }
+
 export global Tools {
     in property <Tool> page;
     in property <string> title;
@@ -26,18 +28,25 @@ export global Tools {
     in property <string> error;
     in property <string> action;
     in property <bool> task-complete;
+    in property <[string]> upload-paths;
     in property <int> pick-count;
+    in property <int> record-count;
+    in property <int> task-phase;
+    callback task-filter(int);
+    callback toggle-record(string);
+    callback confirm-records();
     in property <[string]> recent;
     callback recent-target(int);
     callback torrents();
     callback inspect(string);
     callback toggle-shared(string);
-    pure callback batch-summary(string) -> string;
+    pure callback batch-summary(string) -> BatchSummary;
+    out property <BatchSummary> batch: page == Tool.cloud && value != "" ? batch-summary(value) : { message: "", valid: false, single: false };
     in property <bool> authorizing;
     in property <bool> needs-access;
     in property <bool> working;
     in property <bool> loading;
-    in property <bool> is-transfer;
+    callback quota-help();
     in property <bool> has-more;
     in property <bool> can-up;
     in property <bool> starred;
@@ -60,7 +69,7 @@ export global Tools {
     out property <bool> listing: page == Tool.tasks || page == Tool.shares ||
         page == Tool.trash || page == Tool.destination || page == Tool.watched ||
         page == Tool.shared-files || page == Tool.restored || page == Tool.task-detail;
-    out property <bool> allow-close: !working || is-transfer;
+    out property <bool> allow-close: !working;
 
     callback open(Tool);
     callback close();
@@ -90,13 +99,13 @@ component FileMenu inherits VerticalLayout {
     }
     if Tools.has-files: HorizontalLayout {
         spacing: 8px; height: 39px;
-        MenuButton { label: "Rename"; target: Tool.rename; available: Tools.single; }
+        MenuButton { label: Tools.single ? "Rename" : "Batch rename"; target: Tool.rename; available: Tools.has-files; }
         MenuButton { label: "Move to…"; target: Tool.move-items; }
         MenuButton { label: "Copy to…"; target: Tool.copy-items; }
     }
     if Tools.has-files: HorizontalLayout {
         spacing: 8px; height: 39px;
-        MenuButton { label: "Download"; icon: Icons.download; target: Tool.download; available: Tools.single; }
+        MenuButton { label: "Download"; icon: Icons.download; target: Tool.download; }
         MenuButton { label: "Share"; icon: Icons.share; target: Tool.share; }
         MenuButton { label: Tools.starred ? "Unstar" : "Star"; icon: Icons.star; target: Tool.star; available: Tools.single && Tools.is-file; }
     }
@@ -167,6 +176,20 @@ component ToolList inherits VerticalLayout {
             invoked => { Tools.refresh(false); }
         }
     }
+    if Tools.page == Tool.tasks || Tools.page == Tool.trash: HorizontalLayout {
+        height: 34px; spacing: 8px;
+        if Tools.page == Tool.tasks: ComboBox {
+            model: ["All phases", "Pending", "Running", "Error", "Complete"];
+            current-index: Tools.task-phase; enabled: !Tools.working;
+            accessible-label: "Cloud download phase";
+            selected => { Tools.task-filter(self.current-index); }
+        }
+        Text { text: "\{Tools.record-count} selected"; color: Theme.muted; vertical-alignment: center; horizontal-stretch: 1; }
+        Action {
+            label: Tools.page == Tool.trash ? "Restore selected…" : "Remove selected…"; available: Tools.record-count > 0 && !Tools.loading && !Tools.working;
+            invoked => { Tools.confirm-records(); }
+        }
+    }
     Rectangle {
         background: Theme.base; border-radius: 8px; clip: true; vertical-stretch: 1;
         if Tools.rows.length == 0: Text {
@@ -187,6 +210,11 @@ component ToolList inherits VerticalLayout {
                 Rectangle { y: parent.height - 1px; height: 1px; background: Theme.edge; }
                 HorizontalLayout {
                     padding-left: 11px; padding-right: 14px; spacing: 10px;
+                    if Tools.page == Tool.tasks || Tools.page == Tool.trash: CheckBox {
+                        height: 30px; cross-axis-self-alignment: center; checked: record.checked;
+                        enabled: !Tools.working && !Tools.loading; accessible-label: "Select " + record.title;
+                        toggled => { Tools.toggle-record(record.id); }
+                    }
                     if Tools.page == Tool.shared-files: CheckBox {
                         height: 30px; cross-axis-self-alignment: center; checked: record.checked; enabled: !Tools.working;
                         accessible-label: "Select " + record.title;
@@ -242,7 +270,7 @@ component EntryFields inherits VerticalLayout {
     HorizontalLayout {
         height: 38px; spacing: 6px;
         line := LineEdit {
-            enabled: !Tools.working;
+            enabled: !Tools.working && (Tools.page != Tool.upload || Tools.upload-paths.length == 0);
             text <=> Tools.value;
             placeholder-text: Tools.page == Tool.cloud ? "https://…   or   magnet:?xt=…" :
                 Tools.page == Tool.upload || Tools.page == Tool.download ? "Enter an absolute path or browse" :
@@ -252,12 +280,19 @@ component EntryFields inherits VerticalLayout {
             init => { self.focus(); if (Tools.page == Tool.rename) { self.select-all(); } }
         }
         if Tools.page == Tool.upload: Action {
-            label: "File…"; width: 69px; available: !Tools.working;
+            label: "Files…"; width: 74px; available: !Tools.working;
             invoked => { Tools.browse(false); }
         }
         if Tools.page == Tool.upload || Tools.page == Tool.download: Action {
             label: "Folder…"; width: 82px; available: !Tools.working;
             invoked => { Tools.browse(true); }
+        }
+    }
+    if Tools.page == Tool.upload && Tools.upload-paths.length > 0: ListView {
+        height: 78px; accessible-label: "Selected local paths";
+        for path in Tools.upload-paths: Text {
+            text: path; height: 25px; color: Theme.ink; font-size: 13px; overflow: elide;
+            Tooltip { text: @markdown("\{path}"); }
         }
     }
     if Tools.page == Tool.save-share: LineEdit {
@@ -300,7 +335,7 @@ export component DriveDialog inherits FocusScope {
                         horizontal-stretch: 1; overflow: elide; vertical-alignment: center;
                     }
                     Action {
-                        width: 34px; icon: Icons.clear; quiet: true; hint: Tools.is-transfer ? "Run in background" : "Close";
+                        width: 34px; icon: Icons.clear; quiet: true; hint: "Close";
                         available: Tools.allow-close; invoked => { Tools.close(); }
                     }
                 }
@@ -325,7 +360,7 @@ export component DriveDialog inherits FocusScope {
                         init => { self.focus(); }
                     }
                     if Tools.value != "": Text {
-                        text: Tools.batch-summary(Tools.value); color: Theme.accent; font-size: 13px;
+                        text: Tools.batch.message; color: Tools.batch.valid ? Theme.accent : #ffb6ae; font-size: 13px;
                         overflow: elide; height: 19px;
                     }
                 }
@@ -370,6 +405,10 @@ export component DriveDialog inherits FocusScope {
                     text: Tools.note; color: Theme.muted; wrap: word-wrap; font-size: 13px;
                 }
                 if Tools.error != "": Text { text: Tools.error; color: #ffb6ae; wrap: word-wrap; font-size: 13px; }
+                if Tools.page == Tool.account: Action {
+                    height: 34px; label: "Connected Apps quota and speed limits ↗"; quiet: true;
+                    invoked => { Tools.quota-help(); }
+                }
                 if Tools.needs-access || Tools.page == Tool.account: Action {
                     height: 37px; icon: Icons.account; available: !Tools.working;
                     label: Tools.authorizing ? "Approve access in your browser…" : "Authorize file management and cloud downloads";
@@ -382,13 +421,15 @@ export component DriveDialog inherits FocusScope {
                     }
                     Action {
                         width: 113px; available: Tools.allow-close;
-                        label: Tools.is-transfer ? "Hide" : Tools.action == "" ? "Done" : "Cancel";
+                        label: Tools.action == "" ? "Done" : "Cancel";
                         invoked => { Tools.close(); }
                     }
                     if Tools.action != "": Action {
                         width: 168px; primary: true;
-                        label: Tools.working ? "Working…" : Tools.page == Tool.cloud && !Tools.batch-summary(Tools.value).starts-with("1 unique") ? "Add downloads" : Tools.action;
-                        available: !Tools.working && !Tools.needs-access && (!Tools.form || Tools.value != "") && !Tools.loading && (Tools.page != Tool.shared-files || Tools.pick-count > 0);
+                        label: Tools.working ? "Working…" : Tools.page == Tool.cloud && !Tools.batch.single ? "Add downloads" : Tools.action;
+                        available: !Tools.working && !Tools.needs-access && !Tools.loading &&
+                            (Tools.page == Tool.cloud ? Tools.batch.valid : !Tools.form || Tools.value != "") &&
+                            (Tools.page != Tool.shared-files || Tools.pick-count > 0);
                         invoked => { Tools.submit(); }
                     }
                 }

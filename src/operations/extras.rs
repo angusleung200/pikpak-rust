@@ -42,11 +42,15 @@ impl Batch {
         batch
     }
 
+    pub fn can_submit(&self) -> bool {
+        self.invalid.is_empty() && !self.links.is_empty()
+    }
+
     pub fn summary(&self) -> String {
         let mut s = format!("{} unique", self.links.len());
         for (list, label) in [
-            (&self.duplicates, "Duplicates skipped"),
             (&self.invalid, "Invalid"),
+            (&self.duplicates, "Duplicates skipped"),
         ] {
             if !list.is_empty() {
                 let lines = list
@@ -295,12 +299,30 @@ mod tests {
     #[test]
     fn batch_skips_different_labels_for_one_topic() {
         let batch = Batch::parse(
-            "magnet:?xt=urn:btih:abcd&dn=one\nmagnet:?dn=other&xt=urn:btih:ABCD\ninvalid\nhttps://example.org/\nhttps://example.org",
+            "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=one\nmagnet:?dn=other&xt=urn%3Abtih%3A0123456789ABCDEF0123456789ABCDEF01234567\ninvalid\nhttps://example.org/\nhttps://example.org",
         );
         assert_eq!(batch.links.len(), 2);
         assert_eq!(batch.duplicates, [2, 5]);
         assert_eq!(batch.invalid, [3]);
     }
+    #[test]
+    fn batch_rejects_short_topics_without_poisoning_duplicate_detection() {
+        let v1 = "urn:btih:0123456789abcdef0123456789abcdef01234567";
+        let v2 = format!("urn:btmh:1220{}", "ab".repeat(32));
+        let hybrid = format!("magnet:?xt={v1}&xt={v2}&dn=Demo%20clip");
+        let batch = Batch::parse(&format!(
+            "magnet:?xt=urn:btih:x\nmagnet:?xt=urn:btmh:x\n{hybrid}\nmagnet:?xt={}\nmagnet:?xt={}\n",
+            v1.to_ascii_uppercase(),
+            v2.to_ascii_uppercase()
+        ));
+        assert_eq!(batch.links, [hybrid]);
+        assert!(!batch.can_submit());
+        assert_eq!(batch.invalid, [1, 2]);
+        assert_eq!(batch.duplicates, [4, 5]);
+        assert!(!Batch::parse("   ").can_submit());
+        assert!(Batch::parse(&format!("magnet:?xt={v1}\nmagnet:?xt={v1}")).can_submit());
+    }
+
     #[test]
     fn task_details_keep_file_and_subtask_progress() {
         let t = Task::from_json(

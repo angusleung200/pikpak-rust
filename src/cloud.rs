@@ -121,9 +121,13 @@ pub struct Entry {
     pub name: String,
     pub kind: Kind,
     pub revision: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_hash: Option<String>,
     pub size: String,
     pub bytes: Option<u64>,
     pub modified: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<i64>,
     pub starred: bool,
     #[serde(default)]
     pub seconds: u64,
@@ -138,9 +142,11 @@ impl Entry {
             name: "My Drive".into(),
             kind: Kind::Folder,
             revision: String::new(),
+            content_hash: None,
             size: String::new(),
             bytes: None,
             modified: None,
+            created: None,
             starred: false,
             seconds: 0,
             height: 0,
@@ -182,6 +188,11 @@ pub struct Cloud {
     pub(crate) profile: PathBuf,
 }
 
+type TransferMonitor<'a> = (
+    &'a crate::operations::TransferControl,
+    &'a dyn Fn(u64, Option<u64>),
+);
+
 impl Cloud {
     pub fn new(profile: PathBuf) -> Self {
         let binary = std::env::var_os("PIKPAK_MEDIA_CLI").unwrap_or_else(|| {
@@ -215,6 +226,35 @@ impl Cloud {
         format: bool,
         cancelled: Option<&dyn Fn() -> bool>,
     ) -> Result<Vec<u8>> {
+        self.execute_monitored(args, timeout, format, cancelled, None)
+    }
+
+    pub(crate) fn execute_transfer(
+        &self,
+        args: &[String],
+        control: &crate::operations::TransferControl,
+        progress: &dyn Fn(u64, Option<u64>),
+    ) -> Result<Vec<u8>> {
+        self.execute_monitored(
+            args,
+            Duration::from_secs(24 * 3600),
+            true,
+            None,
+            Some((control, progress)),
+        )
+    }
+
+    fn execute_monitored(
+        &self,
+        args: &[String],
+        timeout: Duration,
+        format: bool,
+        cancelled: Option<&dyn Fn() -> bool>,
+        transfer: Option<TransferMonitor<'_>>,
+    ) -> Result<Vec<u8>> {
+        if let Some((control, _)) = transfer {
+            control.checkpoint()?;
+        }
         crate::platform::directory()
             .recursive(true)
             .create(&self.profile)?;
@@ -241,12 +281,42 @@ impl Cloud {
                 )
             })?;
 
-        let stdout = collect(child.stdout.take().unwrap());
-        let stderr = collect(child.stderr.take().unwrap());
-        // Only the read-only preview requests are interruptible. Commands that
-        // modify the drive still run to completion when the user scrolls away.
-        let deadline = Instant::now() + timeout;
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let stdout = collect_progress(child.stdout.take().unwrap(), sender.clone());
+        let stderr = collect_progress(child.stderr.take().unwrap(), sender);
+        // Navigation cancels previews. Transfers have separate explicit controls.
+        let mut deadline = Instant::now() + timeout;
+        let mut paused = false;
+        let mut reported = (0, None);
         let status = loop {
+            if let Some((control, progress)) = transfer {
+                if control.cancelled() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    bail!("Transfer cancelled.");
+                }
+                let should_pause = control.paused();
+                if should_pause != paused {
+                    if let Err(error) =
+                        crate::operations::transfer::pause_process(&child, should_pause)
+                    {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Err(error);
+                    }
+                    paused = should_pause;
+                }
+                if paused {
+                    let interval = Duration::from_millis(80);
+                    thread::sleep(interval);
+                    deadline += interval;
+                    continue;
+                }
+                for observation in receiver.try_iter() {
+                    reported = observation;
+                }
+                progress(reported.0, reported.1);
+            }
             let remaining = deadline.saturating_duration_since(Instant::now());
             let stop = cancelled.is_some_and(|check| check());
             if stop || remaining.is_zero() {
@@ -257,21 +327,33 @@ impl Cloud {
                 }
                 bail!("PikPak did not respond in time. Try again.");
             }
-            let interval = if cancelled.is_some() {
+            let interval = if cancelled.is_some() || transfer.is_some() {
                 remaining.min(Duration::from_millis(80))
             } else {
                 remaining
             };
-            if let Some(status) = child.wait_timeout(interval)? {
-                break status;
+            match child.wait_timeout(interval) {
+                Ok(Some(status)) => break status,
+                Ok(None) => {}
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(error.into());
+                }
             }
         };
         let stdout = stdout.join().unwrap_or_default();
         let stderr = stderr.join().unwrap_or_default();
+        if let Some((control, progress)) = transfer {
+            control.checkpoint()?;
+            for observation in receiver.try_iter() {
+                reported = observation;
+            }
+            progress(reported.0, reported.1);
+        }
         if !status.success() {
             let error = [&stdout, &stderr].into_iter().find_map(|bytes| {
-                serde_json::from_slice::<Value>(bytes)
-                    .ok()
+                crate::operations::transfer::json_result(bytes)
                     .and_then(|v| v.get("error").cloned())
             });
             let structured_code = error
@@ -287,10 +369,32 @@ impl Cloud {
             } else {
                 structured_code
             };
+            let status_code = error.as_ref().and_then(|v| v["status"].as_u64());
+            match code {
+                "CONNECTED_APPS_QUOTA_EXCEEDED" => bail!(
+                    "Connected Apps quota reached. Transfers may be slowed or blocked. Check Account for quota limits."
+                ),
+                "TRANSFER_QUOTA_EXCEEDED" => bail!(
+                    "PikPak transfer quota reached. Check your transfer limits before retrying."
+                ),
+                "TASK_DAILY_CREATE_LIMIT" | "DAILY_CREATE_LIMIT_FREE" => {
+                    bail!("Daily cloud download limit reached. Try again after the daily reset.")
+                }
+                "FILE_SPACE_NOT_ENOUGH" => {
+                    bail!("Your PikPak drive does not have enough free space.")
+                }
+                "TOO_MANY_REQUESTS" | "RATE_LIMITED" => {
+                    bail!("PikPak is rate limiting requests. Wait before retrying.")
+                }
+                _ if status_code == Some(429) => {
+                    bail!("PikPak is rate limiting requests. Wait before retrying.")
+                }
+                _ => {}
+            }
             if matches!(
                 code,
                 "ACCESS_DENIED" | "PERMISSION_DENIED" | "INSUFFICIENT_SCOPE"
-            ) || error.as_ref().and_then(|v| v["status"].as_u64()) == Some(403)
+            ) || status_code == Some(403)
             {
                 return Err(crate::operations::PermissionRequired.into());
             }
@@ -300,9 +404,6 @@ impl Cloud {
                 }
                 "FILE_NOT_FOUND" | "INVALID_FILE_ID" | "INVALID_PARENT_ID" => {
                     bail!("This item or destination is no longer available. Refresh and try again.")
-                }
-                "FILE_SPACE_NOT_ENOUGH" => {
-                    bail!("Your PikPak drive does not have enough free space.")
                 }
                 "FILE_INVALID_FILE_FILTERS" => {
                     bail!("PikPak search is unavailable. You can still browse folders.")
@@ -432,7 +533,7 @@ impl Cloud {
         .context("The file is no longer available.")
     }
 
-    pub fn preview_page(
+    pub fn metadata_page(
         &self,
         folder: &str,
         cursor: &str,
@@ -448,7 +549,38 @@ impl Cloud {
             args.push(format!("--token={cursor}"));
         }
         let bytes = self.execute_until(&args, Duration::from_secs(25), true, Some(cancelled))?;
-        Ok(normalize(serde_json::from_slice(&bytes)?, cursor, false))
+        let batch: RawPage = serde_json::from_slice(&bytes)?;
+        if !cursor.is_empty() && batch.next_page_token.as_deref() == Some(cursor) {
+            bail!("PikPak repeated a listing page.");
+        }
+        Ok(normalize(batch, cursor, false))
+    }
+
+    pub(crate) fn transfer_page(
+        &self,
+        folder: &str,
+        cursor: &str,
+        control: &crate::operations::TransferControl,
+    ) -> Result<Page> {
+        let args = vec![
+            "ls".into(),
+            "--raw".into(),
+            "--limit=100".into(),
+            format!("--parent={folder}"),
+            format!("--token={cursor}"),
+        ];
+        let bytes = self.execute_monitored(
+            &args,
+            Duration::from_secs(25),
+            true,
+            None,
+            Some((control, &|_, _| {})),
+        )?;
+        let batch: RawPage = serde_json::from_slice(&bytes)?;
+        if !cursor.is_empty() && batch.next_page_token.as_deref() == Some(cursor) {
+            bail!("PikPak repeated a listing page. Refresh and try again.");
+        }
+        Ok(normalize(batch, cursor, true))
     }
 
     pub fn sources(&self, id: &str) -> Result<Sources> {
@@ -478,10 +610,36 @@ impl Cloud {
     }
 }
 
-fn collect(mut stream: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
+fn collect_progress(
+    mut stream: impl Read + Send + 'static,
+    sender: std::sync::mpsc::Sender<(u64, Option<u64>)>,
+) -> thread::JoinHandle<Vec<u8>> {
     thread::spawn(move || {
         let mut bytes = Vec::new();
-        let _ = (&mut stream).take(16 * 1024 * 1024).read_to_end(&mut bytes);
+        let mut line = Vec::new();
+        let mut buffer = [0u8; 8192];
+        loop {
+            let size = match stream.read(&mut buffer) {
+                Ok(0) | Err(_) => break,
+                Ok(size) => size,
+            };
+            // Keep draining after the capture limit so a verbose child cannot deadlock.
+            let keep = size.min((16 * 1024 * 1024usize).saturating_sub(bytes.len()));
+            bytes.extend_from_slice(&buffer[..keep]);
+            for byte in &buffer[..size] {
+                if matches!(byte, b'\n' | b'\r') {
+                    if let Some(progress) = crate::operations::transfer::json_progress(&line) {
+                        let _ = sender.send(progress);
+                    }
+                    line.clear();
+                } else if line.len() < 64 * 1024 {
+                    line.push(*byte);
+                }
+            }
+        }
+        if let Some(progress) = crate::operations::transfer::json_progress(&line) {
+            let _ = sender.send(progress);
+        }
         bytes
     })
 }
@@ -524,6 +682,8 @@ struct RawEntry {
     #[serde(default)]
     modified_time: Option<String>,
     #[serde(default)]
+    created_time: Option<String>,
+    #[serde(default)]
     size: Value,
     #[serde(default)]
     starred: bool,
@@ -556,9 +716,14 @@ fn normalize(batch: RawPage, cursor: &str, sort: bool) -> Page {
                 .as_deref()
                 .and_then(|value| gio::glib::DateTime::from_iso8601(value, None).ok())
                 .map(|date| date.to_unix());
+            let created = item
+                .created_time
+                .as_deref()
+                .and_then(|value| gio::glib::DateTime::from_iso8601(value, None).ok())
+                .map(|date| date.to_unix());
             let revision = format!(
                 "{}:{}:{}",
-                item.hash.unwrap_or_default(),
+                item.hash.as_deref().unwrap_or_default(),
                 item.modified_time.unwrap_or_default(),
                 bytes.unwrap_or_default()
             );
@@ -575,9 +740,11 @@ fn normalize(batch: RawPage, cursor: &str, sort: bool) -> Page {
                 name: item.name,
                 kind,
                 revision,
+                content_hash: item.hash,
                 size,
                 bytes,
                 modified,
+                created,
                 starred: item.starred,
             }
         })
@@ -679,9 +846,11 @@ mod tests {
             name: name.into(),
             kind,
             revision: String::new(),
+            content_hash: None,
             size: bytes.map(format_size).unwrap_or_default(),
             bytes,
             modified,
+            created: None,
             starred: false,
             seconds: 0,
             height: 0,
@@ -692,6 +861,26 @@ mod tests {
         let mut entries = entries.to_vec();
         entries.sort_by(|a, b| order.compare(a, b));
         entries.into_iter().map(|entry| entry.id).collect()
+    }
+
+    #[test]
+    fn creation_dates_are_service_metadata_and_survive_old_snapshots() {
+        let page = normalize(
+            serde_json::from_value(serde_json::json!({"files": [
+                {"id":"old","name":"Old","kind":"file","created_time":"1970-01-01T08:00:00+08:00","modified_time":"2026-12-01T00:00:00Z"},
+                {"id":"unknown","name":"Unknown","kind":"file","modified_time":"2026-12-01T00:00:00Z"},
+                {"id":"invalid","name":"Invalid","kind":"file","created_time":"not-a-date"}
+            ]})).unwrap(),
+            "",
+            false,
+        );
+        assert_eq!(page.entries[0].created, Some(0));
+        assert_ne!(page.entries[0].created, page.entries[0].modified);
+        assert_eq!(page.entries[1].created, None);
+        assert_eq!(page.entries[2].created, None);
+        let mut old = serde_json::to_value(&page.entries[0]).unwrap();
+        old.as_object_mut().unwrap().remove("created");
+        assert_eq!(serde_json::from_value::<Entry>(old).unwrap().created, None);
     }
 
     #[test]

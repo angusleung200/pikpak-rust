@@ -79,11 +79,14 @@ pub(super) struct Saved {
 pub(super) struct Library {
     pub watching: Vec<Saved>,
     pub pins: Vec<Entry>,
+    pub tab_pins: Vec<Entry>,
     pub recent: Vec<Entry>,
     pub watches: VecDeque<manage::extras::Watch>,
     pub speed: i32,
     pub mode: i32,
     pub fit: i32,
+    pub preview_mode: i32,
+    pub adaptive: bool,
     #[serde(skip)]
     path: PathBuf,
     #[serde(skip)]
@@ -104,6 +107,7 @@ impl Library {
         data.speed = data.speed.clamp(0, 5);
         data.mode = data.mode.clamp(0, 3);
         data.fit = data.fit.clamp(0, 2);
+        data.preview_mode = data.preview_mode.clamp(0, 2);
         data
     }
     pub fn changed(&mut self) {
@@ -200,6 +204,8 @@ impl Controller {
         if let Some(id) = &self.account {
             self.library = Library::load(&self.cloud.profile, id);
             self.library.shortcuts(app);
+            self.catalog.restore(app, &self.cloud.profile, id);
+            self.restore_pinned_tabs(app);
         }
     }
     pub(super) fn save_library(&mut self, app: &Workspace, force: bool) {
@@ -256,6 +262,20 @@ mod tests {
         item.seconds = 12;
         assert!(!filter.matches(&item));
     }
+    #[test]
+    fn timeline_preferences_default_to_preloading_and_stay_with_the_account() {
+        let profile = tempfile::tempdir().unwrap();
+        let mut library = Library::load(profile.path(), "first");
+        std::fs::write(&library.path, r#"{"speed":1}"#).unwrap();
+        library = Library::load(profile.path(), "first");
+        assert_eq!((library.speed, library.preview_mode), (1, 0));
+        library.preview_mode = 2;
+        library.changed();
+        library.save(true).unwrap();
+        assert_eq!(Library::load(profile.path(), "first").preview_mode, 2);
+        assert_eq!(Library::load(profile.path(), "second").preview_mode, 0);
+    }
+
     #[test]
     fn resume_data_is_isolated_and_revision_specific() {
         let path = std::env::temp_dir().join(format!("pikpak-library-{}", std::process::id()));

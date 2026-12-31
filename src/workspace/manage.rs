@@ -1,4 +1,5 @@
 pub(super) mod extras;
+mod records;
 use super::{Controller, Event, Location, model};
 use crate::cloud::{Entry, Kind, Page};
 use crate::operations::{Action, PermissionRequired, Records, Section};
@@ -13,17 +14,19 @@ use std::time::{Duration, Instant};
 pub(super) struct Manager {
     previous: Vec<Tool>,
     entries: Vec<Entry>,
+    uploads: Vec<PathBuf>,
+    source: Option<(Location, Page)>,
     target: Option<Entry>,
     picking: Vec<Entry>,
     folders: Vec<Entry>,
     rows: Vec<ToolRow>,
     record: Option<ToolRow>,
+    records: records::Selection,
     cursor: String,
     sequence: u64,
     next_poll: Option<Instant>,
     task_pages: usize,
     has_running_tasks: bool,
-    transfer: Option<Tool>,
     extra: extras::Drive,
 }
 
@@ -32,7 +35,7 @@ pub(super) enum Update {
     Summary(u64, Result<String>),
     Records(u64, bool, Result<Records>),
     Folders(u64, bool, Result<Page>),
-    Chosen(u64, Option<PathBuf>),
+    Chosen(u64, Option<Vec<PathBuf>>),
     Done(Tool, Result<String>),
     Authorized(Result<Option<String>>),
 }
@@ -62,8 +65,8 @@ impl Tool {
             Self::CopyItems => ("Copy to folder", "Copy here"),
             Self::Star => ("Change star", "Confirm"),
             Self::Remove => ("Move to recycle bin?", "Move to recycle bin"),
-            Self::Upload => ("Upload to PikPak", "Upload"),
-            Self::Download => ("Download to computer", "Download"),
+            Self::Upload => ("Upload to PikPak", "Queue upload"),
+            Self::Download => ("Download to computer", "Queue download"),
             Self::Share => ("Create share link", "Create link"),
             Self::SaveShare => ("Save a shared link", "Save all"),
             Self::CancelTask => ("Remove cloud download?", "Remove task"),
@@ -104,9 +107,16 @@ fn transfer_path(value: &str) -> Result<PathBuf> {
 
 impl Manager {
     fn change_page(&mut self, ui: &Tools, page: Tool) {
+        let old = ui.get_page();
+        let task_page = |p| matches!(p, Tool::Tasks | Tool::CancelTask | Tool::TaskDetail);
+        let trash_page = |p| matches!(p, Tool::Trash | Tool::Restore);
+        if !(task_page(page) && task_page(old) || trash_page(page) && trash_page(old)) {
+            self.records.clear();
+            self.task_pages = 0;
+        }
+        ui.set_record_count(self.records.picked.len() as i32);
         self.sequence += 1;
         self.next_poll = None;
-        self.task_pages = 0;
         self.has_running_tasks = false;
         self.rows.clear();
         self.folders.clear();
@@ -141,7 +151,7 @@ impl Manager {
             Tool::Star => "Star this item in PikPak?",
             Tool::SaveShare => "Choose files to preview the contents, or save the entire share.",
             Tool::Files if self.entries.len() > 1 => {
-                "Move, copy, share or recycle the selected items together."
+                "Rename, move, copy, download, share or recycle these items together."
             }
             Tool::Files => {
                 "Use Ctrl+click to select multiple items, or Shift+click to select a range."
@@ -225,10 +235,6 @@ impl Manager {
                 path: transfer_path(&value)?,
                 parent,
             },
-            Tool::Download => Action::Download {
-                item: single()?.clone(),
-                directory: transfer_path(&value)?,
-            },
             Tool::MoveItems => Action::Move { ids: ids(), parent },
             Tool::CopyItems => Action::Copy { ids: ids(), parent },
             Tool::Remove => Action::Trash(ids()),
@@ -252,7 +258,13 @@ impl Manager {
                 password: ui.get_password().to_string(),
                 parent,
             },
+            Tool::CancelTask if !self.records.pending.is_empty() => {
+                Action::CancelTasks(self.records.pending.clone())
+            }
             Tool::CancelTask => Action::CancelTask(record()?),
+            Tool::Restore if !self.records.pending.is_empty() => {
+                Action::Restore(self.records.pending.clone())
+            }
             Tool::Restore => Action::Restore(vec![record()?]),
             Tool::Revoke => Action::RevokeShare(record()?),
             _ => bail!("Choose a file action."),
@@ -261,7 +273,7 @@ impl Manager {
 }
 
 impl Controller {
-    fn management_selection(&self) -> Vec<Entry> {
+    pub(super) fn management_selection(&self) -> Vec<Entry> {
         if self.marked.is_empty() {
             return self
                 .selected
@@ -280,6 +292,7 @@ impl Controller {
 
     pub(super) fn select_card(&mut self, app: &Workspace, id: &str, ctrl: bool, shift: bool) {
         let Some(item) = self.lookup(id) else { return };
+        self.pending_restore = None;
         if !ctrl && !shift {
             self.select(app, Some(item));
             return;
@@ -319,6 +332,7 @@ impl Controller {
     }
 
     pub(super) fn select_all(&mut self, app: &Workspace) {
+        self.pending_restore = None;
         self.marked = self
             .gallery
             .entries
@@ -335,9 +349,6 @@ impl Controller {
         }
         let ui = app.global::<Tools>();
         if ui.get_working() {
-            if let Some(page) = self.manager.transfer {
-                ui.set_page(page);
-            }
             return;
         }
         let current = ui.get_page();
@@ -346,6 +357,7 @@ impl Controller {
         }
         if current == Tool::Closed {
             self.manager.entries = self.management_selection();
+            self.manager.source = None;
             let target = self
                 .folders
                 .get(&self.location.folder)
@@ -370,6 +382,16 @@ impl Controller {
             );
         } else if page != current {
             self.manager.previous.push(current);
+        }
+        if page == Tool::Rename && self.manager.entries.len() > 1 {
+            let entries = std::mem::take(&mut self.manager.entries);
+            self.close_tools(app, false);
+            self.show_rename(app, entries);
+            return;
+        }
+        if page == Tool::Upload {
+            self.manager.uploads.clear();
+            ui.set_upload_paths(model(Vec::new()));
         }
         if page == Tool::SharedFiles {
             self.manager.extra.path.clear();
@@ -404,6 +426,34 @@ impl Controller {
         self.enter_tool(app, page);
     }
 
+    pub(super) fn review_transfer(
+        &mut self,
+        app: &Workspace,
+        entries: Vec<Entry>,
+        source: (Location, Page),
+        target: Entry,
+        path: Vec<Entry>,
+        copy: bool,
+    ) {
+        let ui = app.global::<Tools>();
+        self.manager.entries = entries;
+        self.manager.source = Some(source);
+        self.manager.target = Some(target);
+        self.manager.picking = path;
+        self.manager.previous.clear();
+        self.manager.record = None;
+        ui.set_single(self.manager.entries.len() == 1);
+        ui.set_has_files(true);
+        self.enter_tool(
+            app,
+            if copy {
+                Tool::CopyItems
+            } else {
+                Tool::MoveItems
+            },
+        );
+    }
+
     fn enter_tool(&mut self, app: &Workspace, page: Tool) {
         let ui = app.global::<Tools>();
         self.manager.change_page(&ui, page);
@@ -420,10 +470,6 @@ impl Controller {
     pub(super) fn close_tools(&mut self, app: &Workspace, back: bool) {
         let ui = app.global::<Tools>();
         if ui.get_working() {
-            if ui.get_is_transfer() {
-                ui.set_page(Tool::Closed);
-                app.invoke_focus_library();
-            }
             return;
         }
         if back && let Some(previous) = self.manager.previous.pop() {
@@ -440,6 +486,9 @@ impl Controller {
         }
         self.manager.previous.clear();
         self.manager.entries.clear();
+        self.manager.uploads.clear();
+        ui.set_upload_paths(model(Vec::new()));
+        self.manager.source = None;
         self.manager.target = None;
         self.manager.record = None;
         self.manager.picking.clear();
@@ -469,20 +518,37 @@ impl Controller {
         ui.set_error("".into());
         ui.set_loading(true);
         if let Some(section) = page.section() {
-            let pages = if page == Tool::Tasks && !append {
+            let pages = if matches!(page, Tool::Tasks | Tool::Trash) && !append {
                 self.manager.task_pages.max(1)
             } else {
                 1
             };
+            let phase = self.manager.records.phase.argument();
             self.background(move |cloud| {
                 let fetch = || -> Result<Records> {
-                    let mut result = cloud.records(section, &cursor)?;
+                    let mut result = cloud.records_filtered(
+                        section,
+                        &cursor,
+                        if section == Section::Tasks {
+                            phase
+                        } else {
+                            None
+                        },
+                    )?;
                     let mut seen = HashSet::new();
                     for _ in 1..pages {
                         if result.next.is_empty() || !seen.insert(result.next.clone()) {
                             break;
                         }
-                        let next = cloud.records(section, &result.next)?;
+                        let next = cloud.records_filtered(
+                            section,
+                            &result.next,
+                            if section == Section::Tasks {
+                                phase
+                            } else {
+                                None
+                            },
+                        )?;
                         result.rows.extend(next.rows);
                         result.next = next.next;
                     }
@@ -506,6 +572,70 @@ impl Controller {
             });
         } else {
             self.extra_page(app, page, append, cursor);
+        }
+    }
+
+    pub(super) fn task_filter(&mut self, app: &Workspace, index: i32) {
+        let ui = app.global::<Tools>();
+        if ui.get_page() != Tool::Tasks || ui.get_working() {
+            return;
+        }
+        let Some(phase) = records::TaskPhase::from_index(index) else {
+            return;
+        };
+        self.manager.records.filter(phase);
+        self.manager.task_pages = 0;
+        ui.set_task_phase(index);
+        self.enter_tool(app, Tool::Tasks);
+    }
+
+    pub(super) fn toggle_record(&mut self, app: &Workspace, id: &str) {
+        let ui = app.global::<Tools>();
+        if !matches!(ui.get_page(), Tool::Tasks | Tool::Trash)
+            || ui.get_working()
+            || ui.get_loading()
+        {
+            return;
+        }
+        let Some(row) = self.manager.rows.iter().find(|r| r.id == id) else {
+            return;
+        };
+        self.manager.records.toggle(id, &row.title);
+        for row in &mut self.manager.rows {
+            row.checked = self.manager.records.picked.contains_key(row.id.as_str());
+        }
+        ui.set_record_count(self.manager.records.picked.len() as i32);
+        ui.set_rows(model(self.manager.rows.clone()));
+    }
+
+    pub(super) fn confirm_records(&mut self, app: &Workspace) {
+        let ui = app.global::<Tools>();
+        if !matches!(ui.get_page(), Tool::Tasks | Tool::Trash)
+            || ui.get_working()
+            || ui.get_loading()
+            || self.manager.records.picked.is_empty()
+        {
+            return;
+        }
+        let title = self.manager.records.confirm();
+        let count = self.manager.records.pending.len();
+        let restoring = ui.get_page() == Tool::Trash;
+        self.show_tools(
+            app,
+            if restoring {
+                Tool::Restore
+            } else {
+                Tool::CancelTask
+            },
+        );
+        ui.set_subject(title.into());
+        if restoring {
+            ui.set_title(format!("Restore {count} items?").into());
+            ui.set_action(format!("Restore {count} items").into());
+            ui.set_note("PikPak will restore these items to their original folders.".into());
+        } else {
+            ui.set_title(format!("Remove {count} cloud downloads?").into());
+            ui.set_action(format!("Remove {count} tasks").into());
         }
     }
 
@@ -540,6 +670,7 @@ impl Controller {
             }
             _ => return,
         };
+        self.manager.records.pending.clear();
         self.manager.record = Some(row);
         self.show_tools(app, page);
     }
@@ -556,6 +687,50 @@ impl Controller {
         }
     }
 
+    pub(super) fn review_upload(
+        &mut self,
+        app: &Workspace,
+        paths: Vec<PathBuf>,
+        destination: Entry,
+    ) {
+        self.show_tools(app, Tool::Upload);
+        self.manager.target = Some(destination);
+        self.manager
+            .change_page(&app.global::<Tools>(), Tool::Upload);
+        self.set_local_paths(app, paths);
+    }
+
+    fn set_local_paths(&mut self, app: &Workspace, mut paths: Vec<PathBuf>) {
+        let ui = app.global::<Tools>();
+        let mut seen = HashSet::new();
+        paths.retain(|p| seen.insert(p.clone()));
+        if paths.is_empty() {
+            return;
+        }
+        if paths
+            .iter()
+            .any(|p| !p.is_absolute() || p.to_str().is_none())
+        {
+            ui.set_error("Choose absolute paths with UTF-8 names.".into());
+            return;
+        }
+        ui.set_error("".into());
+        self.manager.uploads.clear();
+        ui.set_upload_paths(model(Vec::new()));
+        if paths.len() == 1 {
+            ui.set_value(paths[0].to_string_lossy().as_ref().into());
+        } else {
+            ui.set_value(format!("{} local items", paths.len()).into());
+            ui.set_upload_paths(model(
+                paths
+                    .iter()
+                    .map(|p| SharedString::from(p.to_string_lossy().as_ref()))
+                    .collect(),
+            ));
+            self.manager.uploads = paths;
+        }
+    }
+
     pub(super) fn browse_local(&mut self, app: &Workspace, directory: bool) {
         let ui = app.global::<Tools>();
         if ui.get_working() {
@@ -566,9 +741,9 @@ impl Controller {
         self.background(move |_| {
             let chooser = rfd::FileDialog::new();
             let selected = if directory {
-                chooser.pick_folder()
+                chooser.pick_folder().map(|path| vec![path])
             } else {
-                chooser.pick_file()
+                chooser.pick_files()
             };
             Event::Manage(Update::Chosen(seq, selected))
         });
@@ -577,6 +752,12 @@ impl Controller {
     pub(super) fn authorize(&mut self, app: &Workspace) {
         let ui = app.global::<Tools>();
         if ui.get_working() || self.account.is_none() {
+            return;
+        }
+        if self.transfers.running() {
+            ui.set_error(
+                "Wait for the active transfer or cancel it before changing authorization.".into(),
+            );
             return;
         }
         ui.set_authorizing(true);
@@ -612,6 +793,51 @@ impl Controller {
             self.save_selected(app);
             return;
         }
+        if page == Tool::Upload && !self.manager.uploads.is_empty() {
+            let parent = self
+                .manager
+                .target
+                .as_ref()
+                .map(|entry| entry.id.clone())
+                .unwrap_or_default();
+            let actions = self
+                .manager
+                .uploads
+                .iter()
+                .cloned()
+                .map(|path| Action::Upload {
+                    path,
+                    parent: parent.clone(),
+                })
+                .collect();
+            self.queue_transfers(app, actions, self.manager.target.clone());
+            return;
+        }
+        if page == Tool::Download {
+            if self.manager.entries.is_empty() {
+                ui.set_error("Select files to download.".into());
+                return;
+            }
+            let directory = match transfer_path(&ui.get_value()) {
+                Ok(dir) => dir,
+                Err(e) => {
+                    error_message(&ui, e);
+                    return;
+                }
+            };
+            let actions = self
+                .manager
+                .entries
+                .iter()
+                .cloned()
+                .map(|item| Action::Download {
+                    item,
+                    directory: directory.clone(),
+                })
+                .collect();
+            self.queue_transfers(app, actions, None);
+            return;
+        }
         let action = match self.manager.action(&ui) {
             Ok(action) => action,
             Err(error) => {
@@ -638,14 +864,20 @@ impl Controller {
                 ui.set_error("Choose a destination outside the selected folders.".into());
                 return;
             }
+            let (source_location, source_gallery) = self
+                .manager
+                .source
+                .as_ref()
+                .map(|(location, gallery)| (location, gallery))
+                .unwrap_or((&self.location, &self.gallery));
             if page == Tool::MoveItems
-                && parent == &self.location.folder
-                && self.location.query.is_empty()
+                && parent == &source_location.folder
+                && source_location.query.is_empty()
                 && self
                     .manager
                     .entries
                     .iter()
-                    .all(|item| self.gallery.entries.contains(item))
+                    .all(|item| source_gallery.entries.contains(item))
             {
                 ui.set_error(
                     "These items are already in this folder. Choose another destination.".into(),
@@ -653,10 +885,9 @@ impl Controller {
                 return;
             }
         }
-        if matches!(page, Tool::Upload | Tool::Download) {
-            self.manager.transfer = Some(page);
-            ui.set_is_transfer(true);
-            ui.set_note("Transfer in progress. You can hide this window and keep browsing.".into());
+        if page == Tool::Upload {
+            self.queue_transfers(app, vec![action], self.manager.target.clone());
+            return;
         }
         ui.set_working(true);
         self.background(move |cloud| Event::Manage(Update::Done(page, cloud.perform(action))));
@@ -671,11 +902,22 @@ impl Controller {
         {
             self.library.destination(entry, app);
         }
-        if page == Tool::CancelTask
-            && let Some(record) = &self.manager.record
-        {
-            self.library.watches.retain(|w| w.id != record.id.as_str());
+        if page == Tool::CancelTask {
+            let ids = if self.manager.records.pending.is_empty() {
+                self.manager
+                    .record
+                    .iter()
+                    .map(|r| r.id.to_string())
+                    .collect::<Vec<_>>()
+            } else {
+                self.manager.records.pending.clone()
+            };
+            self.library.watches.retain(|w| !ids.contains(&w.id));
             self.library.changed();
+            self.manager.records.clear();
+        }
+        if page == Tool::Restore {
+            self.manager.records.clear();
         }
         if matches!(
             page,
@@ -690,6 +932,9 @@ impl Controller {
                 | Tool::Upload
         ) {
             self.invalidate_after_write(app, page);
+        }
+        if page == Tool::MoveItems {
+            self.clipboard.clear_cut(&self.manager.entries);
         }
         match page {
             Tool::CancelTask | Tool::Restore | Tool::Revoke => {
@@ -715,59 +960,86 @@ impl Controller {
         }
     }
 
+    pub(super) fn renamed(&mut self, app: &Workspace, done: &[(Entry, String)]) {
+        let entries: Vec<_> = done.iter().map(|(entry, _)| entry.clone()).collect();
+        let names: std::collections::HashMap<_, _> = done
+            .iter()
+            .map(|(entry, name)| (entry.id.as_str(), name))
+            .collect();
+        let change = super::tabs::Change::new(
+            Tool::Rename,
+            &entries,
+            None,
+            &self.location,
+            &self.gallery,
+            &self.folders,
+        );
+        self.catalog.invalidate(app);
+        for (entry, name) in done {
+            if let Some(node) = self.folders.get_mut(&entry.id) {
+                node.item.name.clone_from(name);
+            }
+        }
+        for entry in self
+            .library
+            .pins
+            .iter_mut()
+            .chain(&mut self.library.recent)
+            .chain(&mut self.library.tab_pins)
+            .chain(
+                self.library
+                    .watching
+                    .iter_mut()
+                    .map(|watch| &mut watch.entry),
+            )
+        {
+            if let Some(name) = names.get(entry.id.as_str()) {
+                entry.name.clone_from(name);
+            }
+        }
+        self.library.changed();
+        self.library.shortcuts(app);
+        self.unavailable.clear();
+        self.invalidate_visits(app, &change);
+    }
+
     fn invalidate_after_write(&mut self, app: &Workspace, page: Tool) {
-        self.history.retain(|visit| {
-            visit.location.query.is_empty()
-                && visit.location.folder != self.location.folder
-                && !self
-                    .manager
-                    .target
-                    .as_ref()
-                    .is_some_and(|target| visit.location.folder == target.id)
-                && !self.manager.entries.iter().any(|item| {
-                    visit.location.folder == item.id
-                        || visit
-                            .gallery
-                            .entries
-                            .iter()
-                            .any(|entry| entry.id == item.id)
-                })
-        });
-        let mut location = self.location.clone();
-        let mut affected = HashSet::new();
-        if matches!(page, Tool::Remove | Tool::MoveItems | Tool::Rename) {
-            for entry in &self.manager.entries {
-                affected.insert(entry.id.clone());
-            }
-        }
-        if matches!(page, Tool::MoveItems | Tool::Remove) {
-            let mut current = Some(self.location.folder.as_str());
-            for _ in 0..40 {
-                let Some(id) = current else { break };
-                if affected.contains(id) {
-                    location = Location::default();
-                    break;
-                }
-                current = self.folders.get(id).and_then(|node| node.parent.as_deref());
-            }
-        }
         if page == Tool::Rename {
-            if let Some(entry) = self.manager.entries.first()
-                && let Some(node) = self.folders.get_mut(&entry.id)
-            {
-                node.item.name = app.global::<Tools>().get_value().to_string();
+            if let Some(item) = self.manager.entries.first() {
+                self.renamed(
+                    app,
+                    &[(item.clone(), app.global::<Tools>().get_value().to_string())],
+                );
             }
-        } else if !affected.is_empty() {
+            return;
+        }
+        let (source_location, source_gallery) = self
+            .manager
+            .source
+            .as_ref()
+            .map(|(location, gallery)| (location, gallery))
+            .unwrap_or((&self.location, &self.gallery));
+        let change = super::tabs::Change::new(
+            page,
+            &self.manager.entries,
+            self.manager.target.as_ref(),
+            source_location,
+            source_gallery,
+            &self.folders,
+        );
+        self.catalog.invalidate(app);
+        let affected = &change.departed;
+        if !affected.is_empty() {
             for node in self.folders.values_mut() {
                 node.children.retain(|id| !affected.contains(id));
             }
-            for id in &affected {
+            for id in affected {
                 self.folders.remove(id);
             }
         }
         if let Some(target) = &self.manager.target
             && let Some(folder) = self.folders.get_mut(&target.id)
-            && target.id != location.folder
+            && target.id != self.location.folder
             && matches!(
                 page,
                 Tool::NewFolder
@@ -781,14 +1053,13 @@ impl Controller {
             folder.open = false;
             folder.cursor.clear();
         }
-        for items in [&mut self.library.pins, &mut self.library.recent] {
+        for items in [
+            &mut self.library.pins,
+            &mut self.library.recent,
+            &mut self.library.tab_pins,
+        ] {
             if page == Tool::Remove {
                 items.retain(|e| !affected.contains(&e.id));
-            }
-            if page == Tool::Rename {
-                for e in items.iter_mut().filter(|e| affected.contains(&e.id)) {
-                    e.name = app.global::<Tools>().get_value().to_string();
-                }
             }
         }
         if page == Tool::Remove {
@@ -798,13 +1069,8 @@ impl Controller {
         }
         self.library.changed();
         self.library.shortcuts(app);
-        self.marked.clear();
         self.unavailable.clear();
-        self.select(app, None);
-        self.update_nav(app);
-        if !self.busy {
-            self.load(app, location, false);
-        }
+        self.invalidate_visits(app, &change);
     }
 
     pub(super) fn poll_tasks(&mut self, app: &Workspace) {
@@ -856,31 +1122,17 @@ impl Controller {
                     Err(error) => error_message(&ui, error),
                 }
             }
-            Update::Chosen(seq, path) if seq == self.manager.sequence => {
+            Update::Chosen(seq, paths) if seq == self.manager.sequence => {
                 ui.set_working(false);
-                if let Some(path) = path {
-                    match path.into_os_string().into_string() {
-                        Ok(value) => ui.set_value(value.into()),
-                        Err(_) => ui.set_error("Choose a path with a UTF-8 name.".into()),
-                    }
+                if let Some(paths) = paths {
+                    self.set_local_paths(app, paths);
                 }
             }
             Update::Done(page, result) => {
-                let hidden = ui.get_page() == Tool::Closed;
                 ui.set_working(false);
-                ui.set_is_transfer(false);
-                self.manager.transfer = None;
                 match result {
                     Ok(message) => self.finish_action(app, page, message),
-                    Err(error) => {
-                        if hidden {
-                            ui.set_page(page);
-                        }
-                        if matches!(page, Tool::Download | Tool::Upload) {
-                            ui.set_note("".into());
-                        }
-                        error_message(&ui, error);
-                    }
+                    Err(error) => error_message(&ui, error),
                 }
             }
             Update::Records(seq, append, result) if seq == self.manager.sequence => {
@@ -908,7 +1160,11 @@ impl Controller {
                         _ => "",
                     };
                     let row = ToolRow {
-                        checked: self.manager.extra.picked.contains(&record.id),
+                        checked: if matches!(page, Tool::Tasks | Tool::Trash) {
+                            self.manager.records.picked.contains_key(&record.id)
+                        } else {
+                            self.manager.extra.picked.contains(&record.id)
+                        },
                         id: record.id.into(),
                         title: record.title.into(),
                         detail: record.detail.into(),
@@ -923,17 +1179,24 @@ impl Controller {
                         self.manager.rows.push(row);
                     }
                 }
+                if !append && matches!(page, Tool::Tasks | Tool::Trash) {
+                    self.manager
+                        .records
+                        .picked
+                        .retain(|id, _| self.manager.rows.iter().any(|r| r.id == id.as_str()));
+                }
+                ui.set_record_count(self.manager.records.picked.len() as i32);
                 self.manager.cursor = records.next;
                 ui.set_has_more(!self.manager.cursor.is_empty());
                 ui.set_rows(model(self.manager.rows.clone()));
-                if page == Tool::Tasks {
+                if matches!(page, Tool::Tasks | Tool::Trash) {
                     self.manager.task_pages = if append {
                         self.manager.task_pages + 1
                     } else {
                         self.manager.task_pages.max(1)
                     };
-                    self.manager.has_running_tasks =
-                        running || (append && self.manager.has_running_tasks);
+                    self.manager.has_running_tasks = page == Tool::Tasks
+                        && (running || (append && self.manager.has_running_tasks));
                     if self.manager.has_running_tasks {
                         self.manager.next_poll = Some(Instant::now() + Duration::from_secs(5));
                     }

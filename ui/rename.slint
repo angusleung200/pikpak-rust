@@ -1,0 +1,88 @@
+import { CheckBox, LineEdit, ListView } from "std-widgets.slint";
+import { Action, Theme } from "controls.slint";
+
+export struct RenameRow { before: string, after: string, status: string }
+export global RenameTools {
+    in property <bool> shown;
+    in property <bool> working;
+    in property <bool> ready;
+    in property <bool> started;
+    in property <string> note;
+    in property <string> error;
+    in property <[RenameRow]> rows;
+    in-out property <string> find;
+    in-out property <string> replacement;
+    in-out property <string> prefix;
+    in-out property <string> suffix;
+    in-out property <bool> numbered;
+    in-out property <bool> preserve: true;
+    in-out property <string> start: "1";
+    in-out property <string> padding: "2";
+    callback edited();
+    callback submit();
+    callback close();
+}
+
+export component RenameDialog inherits FocusScope {
+    visible: RenameTools.shown;
+    enabled: RenameTools.shown;
+    private property <bool> submitting: RenameTools.working && RenameTools.started;
+    init => { self.focus(); }
+    changed submitting => { if !self.submitting && self.enabled { self.focus(); } }
+    capture-key-pressed(event) => {
+        if event.text == Key.Escape && (!RenameTools.working || !RenameTools.started) { RenameTools.close(); return accept; }
+        return reject;
+    }
+    Rectangle {
+        background: #050810c7;
+        TouchArea {}
+        Rectangle {
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            width: min(parent.width - 24px, 740px); height: min(parent.height - 24px, 610px);
+            background: Theme.panel; border-radius: 14px; border-width: 1px; border-color: Theme.edge;
+            TouchArea {}
+            VerticalLayout {
+                padding: 16px; spacing: 9px;
+                Text { text: "Batch rename"; font-size: 21px; font-weight: 700; color: Theme.ink; }
+                Text { text: "Apply rules to the name, then append optional numbers."; color: Theme.muted; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 8px; height: 35px;
+                    LineEdit { min-width: 0px; horizontal-stretch: 1; placeholder-text: "Find text"; accessible-label: "Find text"; text <=> RenameTools.find; enabled: !RenameTools.working && !RenameTools.started; edited => { RenameTools.edited(); } }
+                    LineEdit { min-width: 0px; horizontal-stretch: 1; placeholder-text: "Replace with"; accessible-label: "Replace with"; text <=> RenameTools.replacement; enabled: !RenameTools.working && !RenameTools.started; edited => { RenameTools.edited(); } }
+                }
+                HorizontalLayout {
+                    spacing: 8px; height: 35px;
+                    LineEdit { min-width: 0px; horizontal-stretch: 1; placeholder-text: "Prefix"; accessible-label: "Prefix"; text <=> RenameTools.prefix; enabled: !RenameTools.working && !RenameTools.started; edited => { RenameTools.edited(); } }
+                    LineEdit { min-width: 0px; horizontal-stretch: 1; placeholder-text: "Suffix"; accessible-label: "Suffix"; text <=> RenameTools.suffix; enabled: !RenameTools.working && !RenameTools.started; edited => { RenameTools.edited(); } }
+                }
+                CheckBox { text: "Preserve file extensions"; checked <=> RenameTools.preserve; enabled: !RenameTools.working && !RenameTools.started; toggled => { RenameTools.edited(); } }
+                HorizontalLayout {
+                    spacing: 8px; height: 35px;
+                    CheckBox { text: "Number"; checked <=> RenameTools.numbered; enabled: !RenameTools.working && !RenameTools.started; toggled => { RenameTools.edited(); } }
+                    LineEdit { min-width: 0px; horizontal-stretch: 1; placeholder-text: "Start"; accessible-label: "Starting number"; text <=> RenameTools.start; enabled: RenameTools.numbered && !RenameTools.working && !RenameTools.started; edited => { RenameTools.edited(); } }
+                    LineEdit { min-width: 0px; horizontal-stretch: 1; placeholder-text: "Digits"; accessible-label: "Number padding"; text <=> RenameTools.padding; enabled: RenameTools.numbered && !RenameTools.working && !RenameTools.started; edited => { RenameTools.edited(); } }
+                }
+                Text { text: "Before → After"; color: Theme.ink; font-weight: 600; }
+                ListView {
+                    vertical-stretch: 1;
+                    for row in RenameTools.rows: Rectangle {
+                        height: 65px; background: Theme.base;
+                        VerticalLayout {
+                            padding: 5px; spacing: 2px;
+                            Text { text: row.before; color: Theme.muted; overflow: elide; }
+                            Text { text: "→ " + row.after; color: Theme.ink; overflow: elide; }
+                            Text { text: row.status; color: Theme.accent; font-size: 11px; }
+                        }
+                    }
+                }
+                Text { text: RenameTools.note; color: Theme.muted; wrap: word-wrap; font-size: 12px; }
+                if RenameTools.error != "": Text { text: RenameTools.error; color: #ffb6ae; wrap: word-wrap; font-size: 12px; }
+                HorizontalLayout {
+                    height: 36px; spacing: 8px; alignment: end;
+                    Action { label: RenameTools.started && !RenameTools.working && !RenameTools.ready ? "Done" : "Close"; width: 100px; available: !RenameTools.working || !RenameTools.started; invoked => { RenameTools.close(); } }
+                    if !RenameTools.started || RenameTools.ready || RenameTools.working: Action { label: RenameTools.working ? "Working…" : RenameTools.started ? "Retry remaining" : "Rename"; width: 160px; primary: true; available: RenameTools.ready && !RenameTools.working; invoked => { RenameTools.submit(); } }
+                }
+            }
+        }
+    }
+}

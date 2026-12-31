@@ -14,6 +14,10 @@ for kind in runtime devel; do
     curl --fail --location --retry 4 --silent --show-error --output "$file" \
         "https://gstreamer.freedesktop.org/data/pkg/osx/$version/$file"
     printf '%s  %s\n' "$sha" "$file" | shasum -a 256 -c -
+    if [[ $kind == runtime ]]; then
+        /usr/bin/tar -xOf "$file" Resources/license.txt > "$RUNNER_TEMP/GStreamer-license.txt"
+        test -s "$RUNNER_TEMP/GStreamer-license.txt"
+    fi
     sudo installer -pkg "$file" -target /
     rm "$file"
 done

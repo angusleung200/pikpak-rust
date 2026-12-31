@@ -82,7 +82,7 @@ impl Controller {
     pub(in crate::workspace) fn cloud_batch(&mut self, app: &Workspace) {
         let ui = app.global::<Tools>();
         let batch = Batch::parse(&ui.get_value());
-        if !batch.invalid.is_empty() || batch.links.is_empty() {
+        if !batch.can_submit() {
             ui.set_error("Fix invalid lines before adding downloads.".into());
             return;
         }

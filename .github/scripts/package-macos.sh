@@ -9,7 +9,18 @@ contents="$app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources" "$stage/AppIcon.iconset" dist
 install -m 755 target/release/pikpak-rust "$contents/MacOS/pikpak-rust"
 install -m 644 LICENSE "$contents/Resources/LICENSE"
-lipo "$contents/MacOS/pikpak-rust" -verify_arch "$arch"
+binary="$contents/MacOS/pikpak-rust"
+lipo "$binary" -verify_arch "$arch"
+if [[ -n ${RUNNER_TEMP:-} ]]; then
+    install -m644 "$RUNNER_TEMP/GStreamer-license.txt" "$contents/Resources/GStreamer-license.txt"
+fi
+sdk=/Library/Frameworks/GStreamer.framework/Versions/1.0
+framework="$contents/Frameworks/GStreamer.framework"
+python3 packaging/bundle.py macos --arch "$arch" --sdk "$sdk" \
+    --dest "$framework/Versions/1.0" --binary "$binary"
+install_name_tool -rpath "$sdk/lib" \
+    '@executable_path/../Frameworks/GStreamer.framework/Versions/1.0/lib' "$binary"
+codesign --force --sign - "$framework"
 for size in 16 32 128 256 512; do
     for scale in 1 2; do
         suffix=""
@@ -34,8 +45,16 @@ cat > "$contents/Info.plist" <<PLIST
 PLIST
 plutil -lint "$contents/Info.plist"
 codesign --force --sign - "$app"
-codesign --verify --strict "$app"
-env -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH "$contents/MacOS/pikpak-rust" --check-runtime
+codesign --verify --deep --strict "$app"
+# Detect leaked SDK references even when the SDK exists on the runner.
+env -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH \
+    PATH=/usr/bin:/bin XDG_CACHE_HOME="$stage/check" DYLD_PRINT_LIBRARIES=1 \
+    GST_PLUGIN_SYSTEM_PATH_1_0=/nonexistent GST_PLUGIN_SCANNER_1_0=/nonexistent \
+    "$binary" --check-bundle 2>"$stage/loaded.log" || { cat "$stage/loaded.log"; exit 1; }
+if grep -F '/Library/Frameworks/GStreamer.framework/' "$stage/loaded.log"; then
+    echo 'The packaged application used the system SDK' >&2
+    exit 1
+fi
 ln -s /Applications "$stage/disk/Applications"
 image="dist/pikpak-rust-$version-macos-$arch.dmg"
 hdiutil create -volname "PikPak Rust" -srcfolder "$stage/disk" -format UDZO -ov "$image"

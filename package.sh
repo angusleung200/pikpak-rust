@@ -18,7 +18,22 @@ fi
 
 stage=$(mktemp -d)
 trap 'find "$stage" -depth -delete' EXIT
-install -Dm755 "$binary" "$stage/usr/bin/pikpak-rust"
+install -d "$stage/DEBIAN"
+app="$stage/usr/lib/pikpak-rust"
+install -Dm755 "$binary" "$app/pikpak-rust"
+install -m755 "$project_dir/launch.sh" "$app/launch.sh"
+install -d "$stage/usr/bin"
+ln -s ../lib/pikpak-rust/launch.sh "$stage/usr/bin/pikpak-rust"
+args=(linux --binary "$app/pikpak-rust" --dest "$app/runtime" --depends "$stage/depends")
+if [[ -n ${PIKPAK_GST_PREFIX:-} ]]; then args+=(--sdk "$PIKPAK_GST_PREFIX"); fi
+LC_ALL=C python3 "$project_dir/packaging/bundle.py" "${args[@]}"
+depends=$(<"$stage/depends")
+unlink "$stage/depends"
+# Check the installed layout with an empty cache and no developer library paths.
+mkdir -p "$stage/check"
+env -u LD_LIBRARY_PATH XDG_CACHE_HOME="$stage/check" GST_PLUGIN_PATH_1_0=/nonexistent \
+    GST_PLUGIN_SYSTEM_PATH_1_0=/nonexistent "$stage/usr/bin/pikpak-rust" --check-bundle
+find "$stage/check" -depth -delete
 install -Dm644 "$project_dir/LICENSE" "$stage/usr/share/doc/pikpak-rust/copyright"
 install -Dm644 "$project_dir/assets/pikpak.png" "$stage/usr/share/icons/hicolor/256x256/apps/io.github.PikPakMedia.Rust.png"
 install -d "$stage/usr/share/applications" "$stage/DEBIAN" "$(dirname -- "$destination")"
@@ -44,7 +59,7 @@ Section: video
 Priority: optional
 Architecture: $architecture
 Maintainer: PikPak Rust for Ubuntu contributors
-Depends: libc6, libgcc-s1, libfontconfig1, libglib2.0-0t64, libwayland-client0, libxkbcommon0, libgstreamer1.0-0, libgstreamer-plugins-base1.0-0, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav, glib-networking, ca-certificates, ffmpeg, libnotify-bin
+Depends: $depends, libwayland-client0, libxkbcommon0, libsoup-3.0-0, glib-networking, ca-certificates, ffmpeg, libnotify-bin
 Recommends: xdg-desktop-portal | zenity
 Description: Unofficial native PikPak client for Ubuntu
  Manage files, cloud downloads, shares and the recycle bin. Preview and play

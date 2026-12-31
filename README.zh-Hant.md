@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="#下載安裝套件">下載</a> ·
+  <a href="https://angusleung200.github.io/pikpak-rust/zh-Hant/">網站與下載</a> ·
   <a href="#快速開始">快速開始</a> ·
   <a href="docs/guide.zh-Hant.md">使用指南</a> ·
   <a href="#參與開發">參與開發</a>
@@ -50,7 +50,7 @@
 
 由 0.12.2 起，Windows、macOS 和 Ubuntu 套件均內置 GStreamer。使用者無需另行安裝 GStreamer 或修改 `PATH`。PikPak 官方命令列工具仍須另行安裝。
 
-開啟[最新發佈版本](https://github.com/angusleung200/pikpak-rust/releases/latest)，在 **Assets** 中依照下表的檔名結尾，選擇符合你作業系統和處理器的套件。下載後可使用 `SHA256SUMS` 核對檔案。
+[下載頁面](https://angusleung200.github.io/pikpak-rust/zh-Hant/)會根據瀏覽器提供的系統和處理器資料建議合適的套件。你也可以[自行選擇版本](https://angusleung200.github.io/pikpak-rust/zh-Hant/#downloads)，或在[最新發佈版本](https://github.com/angusleung200/pikpak-rust/releases/latest)的 **Assets** 中依照下表選擇檔案。下載後可使用 `SHA256SUMS` 核對檔案。
 
 | 系統 | Intel 或 AMD 64 位元 | ARM64 | 安裝方式 |
 | --- | --- | --- | --- |

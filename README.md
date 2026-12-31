@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="#download-a-package">Downloads</a> ·
+  <a href="https://angusleung200.github.io/pikpak-rust/">Website &amp; downloads</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/guide.md">User guide</a> ·
   <a href="#contributing">Contribute</a>
@@ -50,7 +50,7 @@ You need a PikPak account and the [official PikPak CLI](https://mypikpak.com/en-
 
 Starting with 0.12.2, Windows, macOS and Ubuntu packages include a private GStreamer runtime. No separate GStreamer installation or `PATH` change is needed. The official PikPak CLI is still a separate requirement.
 
-Open the [latest release](https://github.com/angusleung200/pikpak-rust/releases/latest). Under **Assets**, choose the file that ends with the suffix for your operating system and processor below. Use `SHA256SUMS` to check your download.
+The [download page](https://angusleung200.github.io/pikpak-rust/) suggests a package when your browser reports your system and processor. You can also [choose a build](https://angusleung200.github.io/pikpak-rust/#downloads) or find it under **Assets** in the [latest release](https://github.com/angusleung200/pikpak-rust/releases/latest). Use `SHA256SUMS` to check your download.
 
 | System | Intel or AMD 64-bit | ARM64 | Installation |
 | --- | --- | --- | --- |

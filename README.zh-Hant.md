@@ -61,7 +61,7 @@ Windows 和 macOS 版本仍在測試。Windows 執行檔未經簽署。Mac 版�
 
 ### 版本更新
 
-開啟 **About**，選擇 **Check for updates**。由 v0.15.0 起，按 **Download update** 即可將合適的套件儲存到「下載」資料夾並核對 SHA-256。[查看各平台的安裝步驟](docs/guide.zh-Hant.md#檢查更新)。如使用 v0.14.0 或更早版本，請先[手動下載新版](https://angusleung200.github.io/pikpak-rust/zh-Hant/)。
+由 v0.16.0 起，按 **Update & restart** 即可自動下載、驗證及安裝新版，然後重新啟動 PikPak Rust。系統可能要求授權。如想稍後安裝，可按 **Download only**。舊版用戶可參閱[首次升級步驟](docs/guide.zh-Hant.md#檢查更新)。
 
 ## 主要功能
 

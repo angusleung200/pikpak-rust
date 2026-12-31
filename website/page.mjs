@@ -84,9 +84,9 @@ export function render({ tag, packages, notes, sums }, language) {
       )],
     [t('How do I check for an update?', '如何檢查更新？', '如何检查更新？'),
       t(
-        'Open <strong>About</strong> and choose <strong>Check for updates</strong>. Starting with v0.15.0, <strong>Download update</strong> gets the matching package and verifies its SHA-256. You decide when to finish installation. Older versions use <strong>View release</strong>.',
-        '開啟 <strong>About</strong>，選擇 <strong>Check for updates</strong>。由 v0.15.0 起，按 <strong>Download update</strong> 可下載合適的套件並驗證 SHA-256，再由你決定何時完成安裝。舊版請使用 <strong>View release</strong>。',
-        '打开 <strong>About</strong>，选择 <strong>Check for updates</strong>。从 v0.15.0 起，点击 <strong>Download update</strong> 可下载匹配的安装包并验证 SHA-256，再由你决定何时完成安装。旧版请使用 <strong>View release</strong>。'
+        'Open <strong>About</strong> and choose <strong>Check for updates</strong>. From v0.16.0, <strong>Update &amp; restart</strong> downloads, verifies and installs the new version, then reopens the app. Your system may ask for approval. On older versions, finish installation manually once.',
+        '開啟 <strong>About</strong>，選擇 <strong>Check for updates</strong>。由 v0.16.0 起，按 <strong>Update &amp; restart</strong> 可自動下載、驗證、安裝新版及重新啟動。系統可能要求授權。舊版用戶首次升級仍需手動完成安裝。',
+        '打开 <strong>About</strong>，选择 <strong>Check for updates</strong>。从 v0.16.0 起，点击 <strong>Update &amp; restart</strong> 即可自动下载、验证、安装新版并重启。系统可能要求授权。旧版用户首次升级仍需手动完成安装。'
       )],
     [t('Which build fits my computer?', '如何選擇適合的版本？', '如何选择适合的版本？'),
       t('On a Mac, check About This Mac for an Apple chip or Intel processor. On Windows, check System type under Settings → System → About. Choose x64 for Intel or AMD, and ARM64 for Arm. On Ubuntu 24.04, <code>uname -m</code> shows <code>x86_64</code> for x64 or <code>aarch64</code> for ARM64.',

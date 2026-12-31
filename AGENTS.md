@@ -11,6 +11,7 @@ PikPak Rust is an unofficial desktop client for Ubuntu, macOS, and Windows. The 
 | CLI execution, sign-in, listings, and media URLs | [cloud.rs](src/cloud.rs) |
 | First launch, CLI selection, and version checks | [setup.rs](src/workspace/setup.rs), [updates.rs](src/workspace/updates.rs), [workspace.slint](ui/workspace.slint) |
 | In-app downloads and Windows ZIP extraction | [package.rs](src/workspace/updates/package.rs), [portable.rs](src/workspace/updates/portable.rs), [release.mjs](website/release.mjs) |
+| Automatic installation, recovery and restart | [install.rs](src/workspace/updates/install.rs), [platform installers](src/workspace/updates/install), [Windows worker](packaging/windows-update.rs) |
 | Drive operations, transfers, tasks, and shares | [operations.rs](src/operations.rs), [operations/extras.rs](src/operations/extras.rs) |
 | Local torrent parsing | [torrent.rs](src/torrent.rs) |
 | Navigation, selection, and UI callbacks | [workspace.rs](src/workspace.rs), [ui/workspace.slint](ui/workspace.slint), [ui/gallery.slint](ui/gallery.slint) |
@@ -65,6 +66,8 @@ Run `python3 -B tests/test_bundle.py` and `cargo build --release --locked`. On U
 The packagers use curl to fetch the official CLI from PikPak. For an offline build, set `PIKPAK_CLI_SOURCE_DIR` to a directory containing the original files named in [pikpak-cli.json](packaging/pikpak-cli.json). Both paths verify SHA-256 before installation. When updating the pin, check all six entries against the matching official release's `checksums.txt`. Keep downloaded binaries out of Git.
 
 Run the packaged executable with `--check-bundle`. This checks GStreamer and runs the packaged CLI with an empty temporary profile. The CLI stays in `runtime/bin` on Windows and Ubuntu, or in `Contents/Helpers` on macOS. Each package includes `PIKPAK-CLI.txt` with the original download URL and checksum. The project's MIT license covers its own code. The official CLI retains its [vendor terms](https://mypikpak.com/en-US/policy/user-agreement).
+
+For update tests, use a disposable installation and profile. Run the candidate with `--check-update-bundle X.Y.Z` before replacement. Exercise both **Download only** and **Update & restart**. Check the new process, the original launch path, and the preserved profile. Verify that cancellation, a modified package, or an unfinished transfer leaves the old app running. The Windows packaging job tests the standalone worker and the macOS job tests a swap and rollback with the generated DMG.
 
 ## Preview the website
 

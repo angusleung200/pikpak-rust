@@ -5,7 +5,7 @@ use reqwest::{Url, blocking::Client, redirect::Policy};
 use semver::Version;
 use sha2::{Digest, Sha256};
 use std::fs::File;
-use std::io::{Read, Seek, Write};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -21,6 +21,7 @@ struct Asset {
 
 #[derive(Debug)]
 struct Package {
+    version: Version,
     name: String,
     url: String,
     asset: Asset,
@@ -28,13 +29,9 @@ struct Package {
 
 #[derive(Debug)]
 pub(in crate::workspace) struct Verified {
+    pub(super) version: Version,
     path: PathBuf,
     asset: Asset,
-}
-
-pub(in crate::workspace) enum OpenError {
-    Changed,
-    Launch,
 }
 
 fn target(os: &str, arch: &str, version: &Version) -> Result<(String, String)> {
@@ -75,6 +72,7 @@ fn resolve(input: impl Read, version: &Version, os: &str, arch: &str) -> Result<
         "Invalid package metadata"
     );
     Ok(Package {
+        version: version.clone(),
         url: format!("{RELEASES}/v{version}/{name}"),
         name,
         asset,
@@ -164,6 +162,7 @@ fn save(
         match temp.persist_noclobber(&name) {
             Ok(_) => {
                 return Ok(Verified {
+                    version: package.version,
                     path: name,
                     asset: package.asset,
                 });
@@ -212,38 +211,27 @@ pub(super) fn download(
 }
 
 impl Verified {
-    fn checked_file(&self) -> Result<File> {
+    // Install from the bytes we actually hashed, never from a path that
+    // could be replaced in Downloads during an OS authorization prompt.
+    pub(super) fn contents(&self) -> Result<Vec<u8>> {
         let metadata = self.path.symlink_metadata()?;
         ensure!(
             metadata.is_file() && !crate::platform::is_link(&metadata),
             "Invalid update file"
         );
-        let mut file = File::open(&self.path)?;
+        let mut bytes = Vec::new();
         copy_verified(
-            &mut file,
-            std::io::sink(),
+            File::open(&self.path)?,
+            &mut bytes,
             &self.asset,
             &AtomicBool::new(false),
             |_, _| {},
         )?;
-        file.rewind()?;
-        Ok(file)
+        Ok(bytes)
     }
 
     pub(super) fn folder(&self) -> &Path {
         self.path.parent().expect("download is in a directory")
-    }
-
-    pub(super) fn open(&self) -> Result<(), OpenError> {
-        let file = self.checked_file().map_err(|_| OpenError::Changed)?;
-        #[cfg(windows)]
-        let path = super::portable::extract(file, self.folder()).map_err(|_| OpenError::Launch)?;
-        #[cfg(not(windows))]
-        let path = {
-            drop(file);
-            self.path.clone()
-        };
-        open_local(&path).map_err(|_| OpenError::Launch)
     }
 }
 
@@ -276,6 +264,7 @@ mod tests {
     fn sample() -> Package {
         let data = b"fixture";
         Package {
+            version: Version::new(1, 2, 3),
             name: "test.deb".into(),
             url: String::new(),
             asset: Asset {
@@ -408,10 +397,11 @@ mod tests {
         .unwrap();
         assert_eq!(seen, [(0, 7), (7, 7)]);
         assert_eq!(fs::read(original).unwrap(), b"existing");
-        assert!(file.checked_file().is_ok());
+        let snapshot = file.contents().unwrap();
         fs::write(&file.path, b"altered").unwrap();
-        assert!(file.checked_file().is_err());
+        assert_eq!(snapshot, b"fixture");
+        assert!(file.contents().is_err());
         fs::remove_file(&file.path).unwrap();
-        assert!(file.checked_file().is_err());
+        assert!(file.contents().is_err());
     }
 }

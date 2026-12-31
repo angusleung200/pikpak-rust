@@ -61,7 +61,7 @@ Windows 和 macOS 版本仍在测试。Windows 可执行文件未经签名。Mac
 
 ### 版本更新
 
-打开 **About**，选择 **Check for updates**。从 v0.15.0 起，点击 **Download update** 即可将匹配的安装包保存到「下载」文件夹并核对 SHA-256。[查看各平台的安装步骤](docs/guide.zh-Hans.md#检查更新)。如使用 v0.14.0 或更早版本，请先[手动下载新版](https://angusleung200.github.io/pikpak-rust/zh-Hans/)。
+从 v0.16.0 起，点击 **Update & restart** 即可自动下载、验证并安装新版，然后重启 PikPak Rust。系统可能要求授权。如需稍后安装，可点击 **Download only**。旧版用户请参阅[首次升级步骤](docs/guide.zh-Hans.md#检查更新)。
 
 ## 主要功能
 

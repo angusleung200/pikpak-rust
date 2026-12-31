@@ -61,7 +61,7 @@ If PikPak Rust cannot start the CLI, [check the executable path](docs/guide.md#i
 
 ### Updates
 
-Open **About** and choose **Check for updates**. Starting with v0.15.0, **Download update** saves the matching package to Downloads and verifies its SHA-256. [Finish the update on your system](docs/guide.md#check-for-updates). On v0.14.0 or earlier, [download the new version](https://angusleung200.github.io/pikpak-rust/) once to get this feature.
+Starting with v0.16.0, choose **Update & restart** to download, verify, install, and reopen PikPak Rust. Your operating system may ask for approval. Use **Download only** to install later. [Update instructions](docs/guide.md#check-for-updates) include the one-time upgrade from older versions.
 
 ## What you can do
 

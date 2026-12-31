@@ -1475,14 +1475,14 @@ fn to_image(pixels: &Pixels) -> Image {
 
 pub fn run(
     profile: PathBuf,
-    mut instance: crate::instance::Instance,
+    instance: crate::instance::Instance,
     launch: Option<&str>,
 ) -> Result<()> {
     let cache = xdg("XDG_CACHE_HOME", ".cache").join("pikpak-media-rust/previews");
     let app = Workspace::new()?;
     slint::set_xdg_app_id("io.github.PikPakMedia.Rust")?;
     let state = Rc::new(RefCell::new(Controller::new(profile, cache)?));
-    if let Some(argument) = launch {
+    if let Some(argument) = launch.filter(|arg| *arg != "--update-failed") {
         state.borrow_mut().incoming_link(argument);
     }
     state.borrow().settings.apply(&app);
@@ -1560,8 +1560,8 @@ pub fn run(
     bind!(app, on_check_updates, |state, app| {
         state.check_updates(&app);
     });
-    bind!(app, on_download_update, |state, app| {
-        state.download_update(&app);
+    bind!(app, on_download_update, |state, app, restart| {
+        state.download_update(&app, restart);
     });
     bind!(app, on_cancel_update, |state, app| {
         state.cancel_update(&app);
@@ -1827,8 +1827,17 @@ pub fn run(
 
     state.borrow().render_tree(&app);
     state.borrow().init_updates(&app);
+    if launch == Some("--update-failed") {
+        state.borrow().notice(
+            &app,
+            "The update failed. Your previous version has been restored.".into(),
+        );
+    }
     state.borrow_mut().authenticate(&app, false);
     let refresh = slint::Timer::default();
+    let finishing = state.clone();
+    let instance = Rc::new(RefCell::new(Some(instance)));
+    let receiver = instance.clone();
     let weak = app.as_weak();
     refresh.start(
         slint::TimerMode::Repeated,
@@ -1837,7 +1846,8 @@ pub fn run(
             if let Some(app) = weak.upgrade() {
                 let mut state = state.borrow_mut();
                 if state.pending_magnets.len() < 16
-                    && let Some(argument) = instance.receive()
+                    && let Some(owner) = receiver.borrow_mut().as_mut()
+                    && let Some(argument) = owner.receive()
                 {
                     state.activation(&app, argument);
                 }
@@ -1847,6 +1857,15 @@ pub fn run(
     );
     app.show()?;
     slint::run_event_loop_until_quit()?;
+    drop(refresh);
+    let restart = finishing.borrow_mut().updater.restart.take();
+    drop(finishing);
+    drop(app);
+    // The new process must claim this profile instead of forwarding to us.
+    drop(instance.borrow_mut().take());
+    if let Some(restart) = restart {
+        restart.launch()?;
+    }
     Ok(())
 }
 

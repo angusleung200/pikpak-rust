@@ -13,6 +13,14 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Failed to stage GStreamer' }
     python packaging/pikpak_cli.py windows $env:ARCH "$stage"
     if ($LASTEXITCODE -ne 0) { throw 'Failed to stage the official PikPak CLI' }
+    # A standalone worker can replace DLLs after the desktop process exits.
+    rustc --edition=2024 -C opt-level=2 packaging/windows-update.rs -o "$stage\runtime\bin\pikpak-update.exe"
+    if ($LASTEXITCODE -ne 0) { throw 'Failed to build the portable updater' }
+    rustc --edition=2024 --test packaging/windows-update.rs -o "$stage\worker-tests.exe"
+    if ($LASTEXITCODE -ne 0) { throw 'Failed to compile updater tests' }
+    & "$stage\worker-tests.exe"
+    if ($LASTEXITCODE -ne 0) { throw 'Portable update tests failed' }
+    Remove-Item -LiteralPath "$stage\worker-tests.exe"
 
     # Check the files as extracted by a user without the development SDK.
     [System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $archive)
@@ -23,7 +31,7 @@ try {
     $env:GST_PLUGIN_SYSTEM_PATH_1_0 = 'Z:\missing'
     $env:GST_PLUGIN_PATH_1_0 = 'Z:\missing'
     $env:GST_PLUGIN_SCANNER_1_0 = 'Z:\missing.exe'
-    $test = Start-Process -FilePath "$check\pikpak-rust.exe" -WorkingDirectory $check -ArgumentList '--check-bundle' -Wait -PassThru
+    $test = Start-Process -FilePath "$check\pikpak-rust.exe" -WorkingDirectory $check -ArgumentList '--check-update-bundle', $version -Wait -PassThru
     if ($test.ExitCode -ne 0) { throw "Private runtime check failed: $($test.ExitCode)" }
 } finally {
     Remove-Item -LiteralPath $stage -Recurse -Force

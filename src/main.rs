@@ -21,6 +21,14 @@ fn main() -> anyhow::Result<()> {
     match argument.as_deref().and_then(|s| s.to_str()) {
         Some("--check-runtime") => return runtime::check(bundle.as_ref(), false),
         Some("--check-bundle") => return runtime::check(bundle.as_ref(), true),
+        Some("--check-update-bundle") => {
+            anyhow::ensure!(
+                std::env::args_os().nth(2).as_deref()
+                    == Some(std::ffi::OsStr::new(env!("CARGO_PKG_VERSION"))),
+                "Unexpected update version"
+            );
+            return runtime::check(bundle.as_ref(), true);
+        }
         _ => {}
     }
     let profile = cloud::xdg("XDG_CONFIG_HOME", ".config").join("pikpak-media-rust");

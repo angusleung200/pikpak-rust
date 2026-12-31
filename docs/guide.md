@@ -22,22 +22,21 @@ To check your download, compare its SHA-256 hash with the line for that filename
 
 ## Check for updates
 
-On v0.14.0 or earlier, use **View release** or the [download page](https://angusleung200.github.io/pikpak-rust/) to install v0.15.0 or later. Your profile stays in place.
+**First upgrade from an older release.** On v0.15.0, choose **Download update** and complete the existing installer steps once. On v0.14.0 or earlier, [download the current package](https://angusleung200.github.io/pikpak-rust/). Automatic installation starts with the next update after you install v0.16.0.
 
-1. Open **About** on the sign-in screen or click the information icon in the toolbar. Choose **Check for updates**.
-2. Choose **Download update** in the dialog or on the banner. The app selects the package for its platform and processor. Choose **Run in background** to keep browsing or **Cancel download** to stop. **View release** opens the release notes.
-3. The app checks the size and SHA-256 before saving the package in Downloads. **Show in folder** opens that location. If verification fails, check for updates and download again.
-4. Finish your transfers and save your work. The final button checks the package again and closes PikPak Rust only after the handoff succeeds.
+1. Finish your transfers and save your work. Select **Update & restart** in the banner, or open **About** and select **Check for updates**.
+2. PikPak Rust downloads the package for your system, checks its size and SHA-256, and tests the new application before switching versions. You can select **Cancel download** during the download. **Hide progress** keeps the update and restart scheduled.
+3. Approve any system prompt. After installation the app closes and reopens in the same location with your existing profile.
 
-| System | Finish the update |
+To wait, choose **Later** or **Download only**. With **Download only**, you can keep browsing with **Run in background**. Choose **Install & restart** when ready. If a transfer or file operation is still active, finish it first and retry. **Show in folder** opens the saved download. **View release** opens the release notes.
+
+| System | What to expect |
 | --- | --- |
-| Windows | **Extract ZIP & quit** opens a new folder in Downloads. Run `pikpak-rust.exe` there and update any shortcuts. The old portable folder stays intact. |
-| macOS | **Open DMG & quit** opens the disk image. Drag PikPak Rust to Applications, choose Replace, then reopen it. |
-| Ubuntu 24.04 | **Open installer & quit** opens the DEB with your system's file handler. Confirm the update in App Center, then reopen PikPak Rust. |
+| Windows | Extract the original ZIP to a writable folder. The updater waits for the old process to exit, replaces the managed files, and relaunches `pikpak-rust.exe`. The previous files remain in the update folder under `previous`. |
+| macOS | Start the installed app in a writable Applications folder. The updater mounts the DMG, verifies the app, and swaps the bundles. If the system blocks installation, use the downloaded DMG. |
+| Ubuntu 24.04 | A DEB installation asks for system authorization through polkit. A local installation made with `install.sh` updates in your user directory. |
 
-The app leaves existing downloads untouched. Select **Later** to hide the banner for this session.
-
-At startup, PikPak Rust requests the [latest version number](https://angusleung200.github.io/pikpak-rust/latest.json) from the project website at most once every 24 hours. The request contains no PikPak account or file data. Clear **Check on startup, once per day** to use manual checks only. The app never installs an update automatically.
+At startup, PikPak Rust checks the [release metadata](https://angusleung200.github.io/pikpak-rust/latest.json) at most once every 24 hours. Clear **Check on startup, once per day** for manual checks only. Checking alone never installs an update. These requests contain no PikPak account or file data.
 
 ## Browse your drive
 
@@ -272,6 +271,8 @@ For a local build, replace `pikpak-rust` in the Ubuntu command with `./target/re
 The app uses `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` when set to absolute paths. The user installer respects `XDG_DATA_HOME`. Treat the profile and preview cache as private when reporting bugs.
 
 ## Version notes
+
+Version 0.16.0 adds automatic installation and restart after you choose **Update & restart**.
 
 Version 0.15.0 adds in-app update downloads, progress, cancellation, and package verification.
 

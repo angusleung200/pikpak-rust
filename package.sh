@@ -33,7 +33,7 @@ unlink "$stage/depends"
 # Check the installed layout with an empty cache and no developer library paths.
 mkdir -p "$stage/check"
 env -u LD_LIBRARY_PATH XDG_CACHE_HOME="$stage/check" GST_PLUGIN_PATH_1_0=/nonexistent \
-    GST_PLUGIN_SYSTEM_PATH_1_0=/nonexistent "$stage/usr/bin/pikpak-rust" --check-bundle
+    GST_PLUGIN_SYSTEM_PATH_1_0=/nonexistent "$stage/usr/bin/pikpak-rust" --check-update-bundle "$version"
 find "$stage/check" -depth -delete
 install -Dm644 "$project_dir/LICENSE" "$stage/usr/share/doc/pikpak-rust/copyright"
 install -Dm644 "$project_dir/assets/pikpak.png" "$stage/usr/share/icons/hicolor/256x256/apps/io.github.PikPakMedia.Rust.png"
@@ -61,7 +61,7 @@ Section: video
 Priority: optional
 Architecture: $architecture
 Maintainer: PikPak Rust for Ubuntu contributors
-Depends: $depends, libwayland-client0, libxkbcommon0, libsoup-3.0-0, glib-networking, ca-certificates, ffmpeg, libnotify-bin
+Depends: $depends, libwayland-client0, libxkbcommon0, libxkbcommon-x11-0, libsoup-3.0-0, glib-networking, ca-certificates, ffmpeg, libnotify-bin, pkexec
 Recommends: xdg-desktop-portal | zenity
 Description: Unofficial native PikPak client for Ubuntu
  Manage files, cloud downloads, shares and the recycle bin. Preview and play

@@ -44,9 +44,9 @@ export component Workspace inherits Window {
     in property <bool> update-ready;
     in property <bool> opening-update;
     in property <float> update-progress;
-    in property <string> install-label;
+    in property <bool> restart-planned;
     in property <string> install-hint;
-    callback download-update();
+    callback download-update(bool);
     callback cancel-update();
     callback install-update();
     callback show-download();
@@ -823,11 +823,11 @@ export component Workspace inherits Window {
                 vertical-alignment: center; color: Theme.ink;
             }
             Action {
-                label: root.downloading-update || root.update-ready ? "View update" : "Download update";
+                label: root.downloading-update || root.update-ready ? "View update" : "Update & restart";
                 width: 158px; primary: true; available: !root.checking-updates && !root.opening-update;
                 invoked => {
                     root.show-updates();
-                    if !root.downloading-update && !root.update-ready { root.download-update(); }
+                    if !root.downloading-update && !root.update-ready { root.download-update(true); }
                 }
             }
             Action { label: "Later"; width: 74px; quiet: true; invoked => { root.dismissed-update = true; } }
@@ -935,7 +935,7 @@ export component Workspace inherits Window {
             Rectangle {
                 x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
                 width: root.signing-out ? 380px : 500px;
-                height: root.signing-out ? 172px : root.update-ready ? 444px : root.available-version == "" ? 350px : 400px;
+                height: root.signing-out ? 172px : root.available-version == "" ? 350px : 444px;
                 background: Theme.panel; border-radius: 11px; border-width: 1px; border-color: Theme.edge;
                 TouchArea {}
                 VerticalLayout {
@@ -949,7 +949,7 @@ export component Workspace inherits Window {
                         spacing: 9px;
                         if root.available-version != "": Text {
                             color: Theme.accent; font-size: 15px; font-weight: 650;
-                            text: (root.update-ready ? "Ready to install " : root.downloading-update ? "Downloading " : "Update to ") + root.available-version;
+                            text: (root.opening-update ? "Installing " : root.update-ready ? "Ready to install " : root.downloading-update ? "Downloading " : "Update to ") + root.available-version;
                         }
                         Text {
                             text: root.update-status == "" ? "Check for a newer desktop release." : root.update-status;
@@ -958,7 +958,7 @@ export component Workspace inherits Window {
                         if root.downloading-update: ProgressIndicator {
                             progress: root.update-progress; indeterminate: root.update-progress == 0;
                         }
-                        if root.update-ready: Text {
+                        if root.available-version != "" && (!root.downloading-update || root.restart-planned): Text {
                             text: root.install-hint; color: Theme.ink; font-size: 14px; wrap: word-wrap;
                         }
                         HorizontalLayout {
@@ -967,19 +967,23 @@ export component Workspace inherits Window {
                                 label: "Cancel download"; invoked => { root.cancel-update(); }
                             }
                             if !root.downloading-update && !root.update-ready: Action {
-                                label: "Check for updates"; available: !root.checking-updates;
-                                invoked => { root.check-updates(); }
+                                label: root.available-version == "" ? "Check for updates" : "Download only";
+                                available: !root.checking-updates;
+                                invoked => {
+                                    if root.available-version == "" { root.check-updates(); }
+                                    else { root.download-update(false); }
+                                }
                             }
                             if root.available-version != "" && !root.downloading-update && !root.update-ready: Action {
-                                label: "Download update"; primary: true; available: !root.checking-updates;
-                                invoked => { root.download-update(); }
+                                label: "Update & restart"; primary: true; available: !root.checking-updates;
+                                invoked => { root.download-update(true); }
                             }
                             if root.update-ready: Action {
                                 label: "Show in folder"; available: !root.opening-update;
                                 invoked => { root.show-download(); }
                             }
                             if root.update-ready: Action {
-                                label: root.opening-update ? "Preparing…" : root.install-label;
+                                label: root.opening-update ? "Installing…" : "Install & restart";
                                 primary: true; available: !root.opening-update;
                                 invoked => { root.install-update(); }
                             }
@@ -992,11 +996,15 @@ export component Workspace inherits Window {
                     if root.about: AboutSlint { height: 100px; }
                     HorizontalLayout {
                         height: 36px; spacing: 10px;
+                        if root.about && root.available-version != "" && !root.downloading-update && !root.update-ready: Action {
+                            label: "Check again"; quiet: true; available: !root.checking-updates;
+                            invoked => { root.check-updates(); }
+                        }
                         if root.about && root.available-version != "": Action {
                             label: "View release"; quiet: true; available: !root.opening-update;
                             invoked => { root.open-update(); }
                         }
-                        Action { label: root.signing-out ? "Cancel" : root.downloading-update ? "Run in background" : "Close"; available: !root.opening-update; invoked => { root.close-dialog(); } }
+                        Action { label: root.signing-out ? "Cancel" : root.downloading-update ? (root.restart-planned ? "Hide progress" : "Run in background") : "Close"; available: !root.opening-update; invoked => { root.close-dialog(); } }
                         if root.signing-out: Action { label: "Sign out"; invoked => { root.close-dialog(); root.account(); } }
                     }
                 }

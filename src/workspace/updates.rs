@@ -8,6 +8,7 @@ use std::sync::{
 };
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod install;
 mod package;
 #[cfg(any(windows, test))]
 mod portable;
@@ -29,6 +30,8 @@ pub(super) struct Session {
     cancel: Option<Arc<AtomicBool>>,
     ready: Option<Arc<package::Verified>>,
     opening: bool,
+    install_after_download: bool,
+    pub(super) restart: Option<install::Restart>,
 }
 
 impl Session {
@@ -53,7 +56,7 @@ impl Drop for Session {
 pub(super) enum Message {
     Progress(u64, u64, u64),
     Downloaded(u64, Result<package::Verified>),
-    Opened(Result<(), package::OpenError>),
+    Installed(Result<install::Restart, install::Failure>),
     FolderError,
 }
 
@@ -120,23 +123,13 @@ fn show_version(app: &Workspace, version: &Version) {
 impl Controller {
     pub(super) fn init_updates(&self, app: &Workspace) {
         app.set_app_version(CURRENT.into());
-        let (action, hint) = if cfg!(windows) {
-            (
-                "Extract ZIP & quit",
-                "Open pikpak-rust.exe in the new folder. Your original copy stays in place.",
-            )
+        let hint = if cfg!(target_os = "linux") {
+            "The app will restart after verification. Ubuntu may ask for administrator approval."
         } else if cfg!(target_os = "macos") {
-            (
-                "Open DMG & quit",
-                "Drag PikPak Rust to Applications, choose Replace, then reopen it.",
-            )
+            "The app will restart after verification. Run it from a writable Applications folder."
         } else {
-            (
-                "Open installer & quit",
-                "Confirm the update in your system’s DEB installer, then reopen PikPak Rust.",
-            )
+            "The app will restart in the same folder after verification. Close other copies first."
         };
-        app.set_install_label(action.into());
         app.set_install_hint(hint.into());
         let prefs = &self.settings.updates;
         app.set_auto_updates(!prefs.disabled);
@@ -195,13 +188,15 @@ impl Controller {
         }
     }
 
-    pub(super) fn download_update(&mut self, app: &Workspace) {
+    pub(super) fn download_update(&mut self, app: &Workspace, restart: bool) {
         let Ok(version) = stable(&app.get_available_version()) else {
             return;
         };
         if !newer(&version) || app.get_checking_updates() || self.updater.busy() {
             return;
         }
+        self.updater.install_after_download = restart;
+        app.set_restart_planned(restart);
         self.updater.generation += 1;
         let id = self.updater.generation;
         let cancel = Arc::new(AtomicBool::new(false));
@@ -254,12 +249,13 @@ impl Controller {
             app.set_update_status("Finish or cancel pending work before updating.".into());
             return;
         }
+        app.invoke_show_updates();
         self.updater.opening = true;
         app.set_opening_update(true);
-        app.set_update_status("Verifying the saved package…".into());
+        app.set_update_status("Verifying and installing the update…".into());
         let tx = self.output.clone();
         thread::spawn(move || {
-            let _ = tx.send(Event::Update(Message::Opened(update.open())));
+            let _ = tx.send(Event::Update(Message::Installed(install::install(&update))));
         });
     }
 
@@ -285,27 +281,39 @@ impl Controller {
                         self.updater.ready = Some(Arc::new(update));
                         app.set_update_ready(true);
                         app.set_update_status("Saved to Downloads. SHA-256 verified.".into());
+                        if self.updater.install_after_download {
+                            self.install_update(app);
+                        }
                     }
                     Err(_) => app.set_update_status("Could not download or verify this update. Check for updates and try again.".into()),
                 }
             }
-            Message::Opened(result) => {
+            Message::Installed(result) => {
                 self.updater.opening = false;
                 app.set_opening_update(false);
                 match result {
-                    Ok(()) => {
+                    Ok(restart) => {
+                        self.updater.restart = Some(restart);
+                        app.set_update_status("Restarting PikPak Rust…".into());
                         self.request_quit(app);
                     }
-                    Err(package::OpenError::Changed) => {
+                    Err(install::Failure::Changed) => {
                         self.updater.ready = None;
                         app.set_update_ready(false);
                         app.set_update_status(
                             "The downloaded file is missing or changed. Download it again.".into(),
                         );
                     }
-                    Err(package::OpenError::Launch) => {
+                    #[cfg(target_os = "linux")]
+                    Err(install::Failure::Cancelled) => {
                         app.set_update_status(
-                            "Could not open the update. Use Show in folder to install it manually."
+                            "Administrator approval was cancelled or unavailable. You can retry."
+                                .into(),
+                        );
+                    }
+                    Err(install::Failure::Install) => {
+                        app.set_update_status(
+                            "Update failed. Check the installation folder and permissions, or use Show in folder."
                                 .into(),
                         );
                     }
@@ -329,6 +337,8 @@ mod tests {
             cancel: Some(flag.clone()),
             ready: None,
             opening: false,
+            install_after_download: false,
+            restart: None,
         };
         assert!(session.busy());
         session.cancel();

@@ -22,22 +22,21 @@
 
 ## 檢查更新
 
-如使用 v0.14.0 或更早版本，請先按 **View release** 或前往[下載頁面](https://angusleung200.github.io/pikpak-rust/zh-Hant/)，安裝 v0.15.0 或更新版本。原有設定檔會保留。
+**由舊版首次升級。** v0.15.0 用戶請按 **Download update**，再按原有步驟完成一次安裝。v0.14.0 或更早版本請先[下載最新套件](https://angusleung200.github.io/pikpak-rust/zh-Hant/)。裝好 v0.16.0 後，下次更新即可使用自動安裝。
 
-1. 在登入畫面開啟 **About**，或按工具列的資訊圖示，再選擇 **Check for updates**。
-2. 在對話框或橫幅按 **Download update**。程式會按平台及處理器選擇套件。按 **Run in background** 可繼續瀏覽，按 **Cancel download** 可取消下載。**View release** 可開啟發佈說明。
-3. 程式會核對大小及 SHA-256，通過後才將套件儲存到「下載」資料夾。按 **Show in folder** 可開啟該位置。如驗證失敗，請重新檢查更新，再下載一次。
-4. 請先完成傳輸並儲存工作。按下最後一步的按鈕後，程式會再次核對檔案，成功開啟套件或資料夾後才退出。
+1. 先完成傳輸並儲存工作。在橫幅按 **Update & restart**，或開啟 **About**，選擇 **Check for updates**。
+2. 程式會下載適合的套件，核對大小及 SHA-256，並在換版前測試新程式。下載期間可按 **Cancel download** 取消。按 **Hide progress** 只會隱藏進度，下載完成後仍會安裝並重新啟動。
+3. 如系統要求授權，請確認提示。安裝完成後，程式會自動退出，在原來位置重新啟動並沿用設定檔。
 
-| 系統 | 完成更新 |
+如要稍後再處理，可按 **Later** 或 **Download only**。選擇只下載後，可按 **Run in background** 繼續瀏覽，準備好時再按 **Install & restart**。如仍有檔案操作或傳輸，請完成後再試。按 **Show in folder** 可查看已下載的套件，按 **View release** 可閱讀發佈說明。
+
+| 系統 | 更新方式 |
 | --- | --- |
-| Windows | 按 **Extract ZIP & quit**，在「下載」內的新資料夾執行 `pikpak-rust.exe`，並更新捷徑。舊版資料夾會保留。 |
-| macOS | 按 **Open DMG & quit** 開啟磁碟映像檔，將 PikPak Rust 拖入「應用程式」，選擇「取代」後再開啟程式。 |
-| Ubuntu 24.04 | 按 **Open installer & quit** 以系統預設程式開啟 DEB，在應用程式中心確認更新，再開啟 PikPak Rust。 |
+| Windows | 請先將原本的 ZIP 完整解壓縮到可寫入的資料夾。更新工具會等候舊程式退出，更換套件檔案並重新啟動 `pikpak-rust.exe`。舊檔案會保留在更新資料夾內的 `previous` 目錄。 |
+| macOS | 請從可寫入的「應用程式」資料夾啟動。程式會掛載 DMG、驗證新版並交換應用程式。如系統阻止安裝，可使用已下載的 DMG。 |
+| Ubuntu 24.04 | DEB 安裝版會透過 polkit 要求系統授權。使用 `install.sh` 安裝的版本會在個人目錄更新。 |
 
-程式會保留已下載的同名檔案。按 **Later** 可隱藏提示，直至下次啟動。
-
-PikPak Rust 啟動時會向專案網站查詢[最新版本號碼](https://angusleung200.github.io/pikpak-rust/latest.json)，每 24 小時最多自動查詢一次。查詢不會傳送 PikPak 帳戶或檔案資料。取消勾選 **Check on startup, once per day** 後，程式只會在你手動檢查時查詢。程式不會自動安裝更新。
+程式啟動時每 24 小時最多自動查詢一次[版本資料](https://angusleung200.github.io/pikpak-rust/latest.json)。取消勾選 **Check on startup, once per day** 可改為手動檢查。檢查更新本身不會安裝新版，亦不會傳送 PikPak 帳戶或檔案資料。
 
 ## 瀏覽雲端硬碟
 
@@ -272,6 +271,8 @@ PIKPAK_MEDIA_CLI="$HOME/Tools/pikpak" pikpak-rust
 如果 `XDG_CONFIG_HOME` 和 `XDG_CACHE_HOME` 設為絕對路徑，程式會使用對應的位置。安裝腳本會依照 `XDG_DATA_HOME` 設定安裝位置。回報問題時請勿公開設定檔或預覽快取。
 
 ## 版本記錄
+
+0.16.0 版加入 **Update & restart**，可一次完成下載、安裝及重新啟動。
 
 0.15.0 版支援在程式內下載更新、查看進度、取消下載及驗證套件。
 

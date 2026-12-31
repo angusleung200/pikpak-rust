@@ -58,7 +58,7 @@ codesign --verify --deep --strict "$app"
 env -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH \
     PATH=/usr/bin:/bin XDG_CACHE_HOME="$stage/check" DYLD_PRINT_LIBRARIES=1 \
     GST_PLUGIN_SYSTEM_PATH_1_0=/nonexistent GST_PLUGIN_SCANNER_1_0=/nonexistent \
-    "$binary" --check-bundle 2>"$stage/loaded.log" || { cat "$stage/loaded.log"; exit 1; }
+    "$binary" --check-update-bundle "$version" 2>"$stage/loaded.log" || { cat "$stage/loaded.log"; exit 1; }
 if grep -F '/Library/Frameworks/GStreamer.framework/' "$stage/loaded.log"; then
     echo 'The packaged application used the system SDK' >&2
     exit 1
@@ -67,3 +67,4 @@ ln -s /Applications "$stage/disk/Applications"
 image="dist/pikpak-rust-$version-macos-$arch.dmg"
 hdiutil create -volname "PikPak Rust" -srcfolder "$stage/disk" -format UDZO -ov "$image"
 hdiutil verify "$image"
+PIKPAK_TEST_DMG="$PWD/$image" cargo test --release --locked packaged_dmg_can_replace_and_restore_an_installed_bundle -- --ignored

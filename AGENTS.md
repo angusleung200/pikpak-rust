@@ -10,6 +10,7 @@ PikPak Rust is an unofficial desktop client for Ubuntu, macOS, and Windows. The 
 | Private files and exclusive download publication | [platform.rs](src/platform.rs) |
 | CLI execution, sign-in, listings, and media URLs | [cloud.rs](src/cloud.rs) |
 | First launch, CLI selection, and version checks | [setup.rs](src/workspace/setup.rs), [updates.rs](src/workspace/updates.rs), [workspace.slint](ui/workspace.slint) |
+| In-app downloads and Windows ZIP extraction | [package.rs](src/workspace/updates/package.rs), [portable.rs](src/workspace/updates/portable.rs), [release.mjs](website/release.mjs) |
 | Drive operations, transfers, tasks, and shares | [operations.rs](src/operations.rs), [operations/extras.rs](src/operations/extras.rs) |
 | Local torrent parsing | [torrent.rs](src/torrent.rs) |
 | Navigation, selection, and UI callbacks | [workspace.rs](src/workspace.rs), [ui/workspace.slint](ui/workspace.slint), [ui/gallery.slint](ui/gallery.slint) |
@@ -66,6 +67,8 @@ The packagers use curl to fetch the official CLI from PikPak. For an offline bui
 Run the packaged executable with `--check-bundle`. This checks GStreamer and runs the packaged CLI with an empty temporary profile. The CLI stays in `runtime/bin` on Windows and Ubuntu, or in `Contents/Helpers` on macOS. Each package includes `PIKPAK-CLI.txt` with the original download URL and checksum. The project's MIT license covers its own code. The official CLI retains its [vendor terms](https://mypikpak.com/en-US/policy/user-agreement).
 
 ## Preview the website
+
+Keep `latest.json` under 1 KiB for older clients. The desktop app builds its own URLs for the six supported packages and checks each download against the size and SHA-256 in this feed. Update [the release mapping](website/release.mjs) and [the desktop mapping](src/workspace/updates/package.rs) together when changing filenames. After a release, check the public feed against the release assets.
 
 The [Pages workflow](.github/workflows/pages.yml) builds all three languages, `sitemap.xml`, and the desktop update feed at `latest.json` from the latest stable release. The build needs all six desktop packages and `SHA256SUMS`. To preview the site locally, run these commands from the repository root.
 

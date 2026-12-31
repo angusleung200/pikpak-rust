@@ -22,7 +22,20 @@
 
 ## 检查更新
 
-在登录界面打开 **About**，或按工具栏的信息图标，然后选择 **Check for updates**。如有新版本，按 **View release** 可前往 GitHub 发布页。按横幅上的 **Later** 可隐藏提示，直至下次启动。
+如果使用 v0.14.0 或更早版本，请先点击 **View release** 或前往[下载页面](https://angusleung200.github.io/pikpak-rust/zh-Hans/)，安装 v0.15.0 或更新版本。原有配置文件会保留。
+
+1. 在登录界面打开 **About**，或点击工具栏的信息图标，再选择 **Check for updates**。
+2. 在对话框或横幅中点击 **Download update**。程序会按平台和处理器选择安装包。点击 **Run in background** 可继续浏览，点击 **Cancel download** 可取消下载。**View release** 可打开发布说明。
+3. 程序会核对大小和 SHA-256，通过后才将安装包保存到「下载」文件夹。点击 **Show in folder** 可打开该位置。如验证失败，请重新检查更新，再下载一次。
+4. 请先完成传输并保存工作。点击最后一步的按钮后，程序会再次核对文件，成功打开安装包或文件夹后才退出。
+
+| 系统 | 完成更新 |
+| --- | --- |
+| Windows | 点击 **Extract ZIP & quit**，在「下载」内的新文件夹运行 `pikpak-rust.exe`，并更新快捷方式。旧版文件夹会保留。 |
+| macOS | 点击 **Open DMG & quit** 打开磁盘映像，将 PikPak Rust 拖入「应用程序」，选择「替换」后再打开程序。 |
+| Ubuntu 24.04 | 点击 **Open installer & quit** 使用系统默认程序打开 DEB，在应用中心确认更新，再打开 PikPak Rust。 |
+
+程序会保留已下载的同名文件。点击 **Later** 可以隐藏提示，直到下次启动。
 
 PikPak Rust 启动时会向项目网站查找[最新版本号码](https://angusleung200.github.io/pikpak-rust/latest.json)，每 24 小时最多自动查找一次。查找不会发送 PikPak 账号或文件数据。取消勾选 **Check on startup, once per day** 后，应用只会在你手动检查时查找。应用不会自动安装更新。
 
@@ -259,6 +272,8 @@ PIKPAK_MEDIA_CLI="$HOME/Tools/pikpak" pikpak-rust
 如果 `XDG_CONFIG_HOME` 和 `XDG_CACHE_HOME` 设为绝对路径，程序会使用对应的位置。安装脚本会依照 `XDG_DATA_HOME` 设置安装位置。反馈问题时请勿公开配置文件或预览缓存。
 
 ## 版本记录
+
+0.15.0 版支持在应用内下载更新、查看进度、取消下载及验证安装包。
 
 0.14.0 版的六个桌面安装包均已内置命令行工具，无需另装其他 PikPak 软件即可登录。
 

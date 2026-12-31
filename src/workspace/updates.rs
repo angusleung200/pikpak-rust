@@ -2,7 +2,15 @@ use super::*;
 use anyhow::ensure;
 use semver::Version;
 use std::io::Read;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+mod package;
+#[cfg(any(windows, test))]
+mod portable;
 
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const METADATA: &str = "https://angusleung200.github.io/pikpak-rust/latest.json";
@@ -13,6 +21,40 @@ pub(super) struct Preferences {
     pub(super) disabled: bool,
     checked: u64,
     latest: String,
+}
+
+#[derive(Default)]
+pub(super) struct Session {
+    generation: u64,
+    cancel: Option<Arc<AtomicBool>>,
+    ready: Option<Arc<package::Verified>>,
+    opening: bool,
+}
+
+impl Session {
+    pub(super) fn busy(&self) -> bool {
+        self.cancel.is_some() || self.opening
+    }
+
+    fn cancel(&mut self) {
+        if let Some(cancel) = self.cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+            self.generation += 1;
+        }
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+pub(super) enum Message {
+    Progress(u64, u64, u64),
+    Downloaded(u64, Result<package::Verified>),
+    Opened(Result<(), package::OpenError>),
+    FolderError,
 }
 
 impl Preferences {
@@ -56,7 +98,19 @@ fn newer(latest: &Version) -> bool {
 fn show_version(app: &Workspace, version: &Version) {
     if newer(version) {
         app.set_available_version(version.to_string().into());
-        app.set_update_status(format!("PikPak Rust {version} is available.").into());
+        let system = if cfg!(windows) {
+            "Windows"
+        } else if cfg!(target_os = "macos") {
+            "macOS"
+        } else {
+            "Ubuntu 24.04"
+        };
+        let cpu = if cfg!(target_arch = "aarch64") {
+            "ARM64"
+        } else {
+            "x64"
+        };
+        app.set_update_status(format!("{system} · {cpu} · Saves to Downloads").into());
     } else {
         app.set_available_version("".into());
         app.set_update_status("You have the latest version.".into());
@@ -66,6 +120,24 @@ fn show_version(app: &Workspace, version: &Version) {
 impl Controller {
     pub(super) fn init_updates(&self, app: &Workspace) {
         app.set_app_version(CURRENT.into());
+        let (action, hint) = if cfg!(windows) {
+            (
+                "Extract ZIP & quit",
+                "Open pikpak-rust.exe in the new folder. Your original copy stays in place.",
+            )
+        } else if cfg!(target_os = "macos") {
+            (
+                "Open DMG & quit",
+                "Drag PikPak Rust to Applications, choose Replace, then reopen it.",
+            )
+        } else {
+            (
+                "Open installer & quit",
+                "Confirm the update in your system’s DEB installer, then reopen PikPak Rust.",
+            )
+        };
+        app.set_install_label(action.into());
+        app.set_install_hint(hint.into());
         let prefs = &self.settings.updates;
         app.set_auto_updates(!prefs.disabled);
         if !prefs.disabled
@@ -79,7 +151,7 @@ impl Controller {
     }
 
     pub(super) fn check_updates(&self, app: &Workspace) {
-        if app.get_checking_updates() {
+        if app.get_checking_updates() || self.updater.busy() {
             return;
         }
         app.set_checking_updates(true);
@@ -101,6 +173,10 @@ impl Controller {
         self.settings.updates.checked = now();
         match result {
             Ok(version) => {
+                if self.settings.updates.latest != version.to_string() {
+                    self.updater.ready = None;
+                    app.set_update_ready(false);
+                }
                 self.settings.updates.latest = version.to_string();
                 show_version(app, &version);
             }
@@ -118,11 +194,148 @@ impl Controller {
             ));
         }
     }
+
+    pub(super) fn download_update(&mut self, app: &Workspace) {
+        let Ok(version) = stable(&app.get_available_version()) else {
+            return;
+        };
+        if !newer(&version) || app.get_checking_updates() || self.updater.busy() {
+            return;
+        }
+        self.updater.generation += 1;
+        let id = self.updater.generation;
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.updater.cancel = Some(cancel.clone());
+        self.updater.ready = None;
+        app.set_update_ready(false);
+        app.set_downloading_update(true);
+        app.set_update_progress(0.);
+        app.set_update_status("Preparing download…".into());
+        let tx = self.output.clone();
+        thread::spawn(move || {
+            let result = package::download(&version, &cancel, |done, total| {
+                let _ = tx.send(Event::Update(Message::Progress(id, done, total)));
+            });
+            let _ = tx.send(Event::Update(Message::Downloaded(id, result)));
+        });
+    }
+
+    pub(super) fn cancel_update(&mut self, app: &Workspace) {
+        if self.updater.cancel.is_some() {
+            self.updater.cancel();
+            app.set_downloading_update(false);
+            app.set_update_status("Download cancelled. You can try again.".into());
+        }
+    }
+
+    pub(super) fn show_update_folder(&self) {
+        if let Some(update) = self.updater.ready.clone() {
+            let tx = self.output.clone();
+            thread::spawn(move || {
+                if package::open_local(update.folder()).is_err() {
+                    let _ = tx.send(Event::Update(Message::FolderError));
+                }
+            });
+        }
+    }
+
+    pub(super) fn install_update(&mut self, app: &Workspace) {
+        let Some(update) = self.updater.ready.clone() else {
+            return;
+        };
+        if self.updater.busy() || app.get_checking_updates() {
+            return;
+        }
+        if self.busy
+            || self.transfers.has_unfinished()
+            || app.global::<Tools>().get_working()
+            || app.global::<crate::RenameTools>().get_working()
+        {
+            app.set_update_status("Finish or cancel pending work before updating.".into());
+            return;
+        }
+        self.updater.opening = true;
+        app.set_opening_update(true);
+        app.set_update_status("Verifying the saved package…".into());
+        let tx = self.output.clone();
+        thread::spawn(move || {
+            let _ = tx.send(Event::Update(Message::Opened(update.open())));
+        });
+    }
+
+    pub(super) fn handle_update(&mut self, app: &Workspace, event: Message) {
+        match event {
+            Message::Progress(id, done, total) if self.updater.generation == id => {
+                app.set_update_progress(done as f32 / total as f32);
+                app.set_update_status(
+                    format!(
+                        "{:.1} of {:.1} MB  ·  {}%",
+                        done as f64 / 1e6,
+                        total as f64 / 1e6,
+                        done * 100 / total
+                    )
+                    .into(),
+                );
+            }
+            Message::Downloaded(id, result) if self.updater.generation == id => {
+                self.updater.cancel = None;
+                app.set_downloading_update(false);
+                match result {
+                    Ok(update) => {
+                        self.updater.ready = Some(Arc::new(update));
+                        app.set_update_ready(true);
+                        app.set_update_status("Saved to Downloads. SHA-256 verified.".into());
+                    }
+                    Err(_) => app.set_update_status("Could not download or verify this update. Check for updates and try again.".into()),
+                }
+            }
+            Message::Opened(result) => {
+                self.updater.opening = false;
+                app.set_opening_update(false);
+                match result {
+                    Ok(()) => {
+                        self.request_quit(app);
+                    }
+                    Err(package::OpenError::Changed) => {
+                        self.updater.ready = None;
+                        app.set_update_ready(false);
+                        app.set_update_status(
+                            "The downloaded file is missing or changed. Download it again.".into(),
+                        );
+                    }
+                    Err(package::OpenError::Launch) => {
+                        app.set_update_status(
+                            "Could not open the update. Use Show in folder to install it manually."
+                                .into(),
+                        );
+                    }
+                }
+            }
+            Message::FolderError => app.set_update_status("Could not open Downloads.".into()),
+            _ => {} // Ignore late results after cancellation.
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancelling_invalidates_pending_progress_and_results() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let mut session = Session {
+            generation: 7,
+            cancel: Some(flag.clone()),
+            ready: None,
+            opening: false,
+        };
+        assert!(session.busy());
+        session.cancel();
+        assert!(flag.load(Ordering::Relaxed));
+        assert!(!session.busy());
+        assert_ne!(session.generation, 7);
+    }
 
     #[test]
     fn only_stable_numeric_versions_are_accepted() {

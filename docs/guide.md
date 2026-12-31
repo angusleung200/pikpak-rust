@@ -22,7 +22,20 @@ To check your download, compare its SHA-256 hash with the line for that filename
 
 ## Check for updates
 
-Open **About** on the sign-in screen or click the information icon in the toolbar. Choose **Check for updates**. If a newer version exists, **View release** opens the release page on GitHub. Select **Later** on the banner to dismiss it for this session.
+On v0.14.0 or earlier, use **View release** or the [download page](https://angusleung200.github.io/pikpak-rust/) to install v0.15.0 or later. Your profile stays in place.
+
+1. Open **About** on the sign-in screen or click the information icon in the toolbar. Choose **Check for updates**.
+2. Choose **Download update** in the dialog or on the banner. The app selects the package for its platform and processor. Choose **Run in background** to keep browsing or **Cancel download** to stop. **View release** opens the release notes.
+3. The app checks the size and SHA-256 before saving the package in Downloads. **Show in folder** opens that location. If verification fails, check for updates and download again.
+4. Finish your transfers and save your work. The final button checks the package again and closes PikPak Rust only after the handoff succeeds.
+
+| System | Finish the update |
+| --- | --- |
+| Windows | **Extract ZIP & quit** opens a new folder in Downloads. Run `pikpak-rust.exe` there and update any shortcuts. The old portable folder stays intact. |
+| macOS | **Open DMG & quit** opens the disk image. Drag PikPak Rust to Applications, choose Replace, then reopen it. |
+| Ubuntu 24.04 | **Open installer & quit** opens the DEB with your system's file handler. Confirm the update in App Center, then reopen PikPak Rust. |
+
+The app leaves existing downloads untouched. Select **Later** to hide the banner for this session.
 
 At startup, PikPak Rust requests the [latest version number](https://angusleung200.github.io/pikpak-rust/latest.json) from the project website at most once every 24 hours. The request contains no PikPak account or file data. Clear **Check on startup, once per day** to use manual checks only. The app never installs an update automatically.
 
@@ -259,6 +272,8 @@ For a local build, replace `pikpak-rust` in the Ubuntu command with `./target/re
 The app uses `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` when set to absolute paths. The user installer respects `XDG_DATA_HOME`. Treat the profile and preview cache as private when reporting bugs.
 
 ## Version notes
+
+Version 0.15.0 adds in-app update downloads, progress, cancellation, and package verification.
 
 Version 0.14.0 bundles the CLI with all six desktop packages. You can sign in without installing any other PikPak software.
 

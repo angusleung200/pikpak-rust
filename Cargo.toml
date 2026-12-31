@@ -1,6 +1,6 @@
 [package]
 name = "pikpak-rust"
-version = "0.14.0"
+version = "0.15.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
@@ -31,9 +31,13 @@ wait-timeout = "0.2"
 rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 windows-sys = { version = "0.61", features = [
     "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Threading",
 ] }
+
+[dev-dependencies]
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [build-dependencies]
 slint-build = "=1.19.1"

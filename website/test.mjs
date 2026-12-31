@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { detectDevice, identify } from './public/platform.mjs';
-import { readRelease, repository } from './release.mjs';
+import { readRelease, repository, updateFeed } from './release.mjs';
 import { render } from './page.mjs';
 import { locales, alternates, sitemap } from './locales.mjs';
 import { site } from './release.mjs';
@@ -50,12 +50,29 @@ function release() {
   ];
   return {
     tag_name: 'v1.2.3',
-    assets: names.map(name => ({
-      name, state: 'uploaded', size: 12345678,
+    assets: names.map((name, index) => ({
+      name, state: 'uploaded', size: 12345678 + index, digest: 'sha256:' + String(index).repeat(64),
       browser_download_url: `${repository}/releases/download/v1.2.3/${name}`,
     })),
   };
 }
+
+test('desktop update feed maps all six exact sizes and digests within the legacy limit', () => {
+  const source = release();
+  const body = updateFeed(readRelease(source));
+  assert.ok(Buffer.byteLength(body) <= 1024);
+  const { version, packages } = JSON.parse(body);
+  assert.equal(version, '1.2.3');
+  const keys = ['windows-x64','windows-arm64','macos-arm64','macos-x64','ubuntu-x64','ubuntu-arm64'];
+  assert.equal(Object.keys(packages).length, keys.length);
+  keys.forEach((key, i) => assert.deepEqual(packages[key], {
+    bytes: source.assets[i].size, sha256: source.assets[i].digest.slice(7),
+  }));
+  for (const digest of [undefined, 'md5:abc', 'sha256:' + 'z'.repeat(64)]) {
+    source.assets[1].digest = digest;
+    assert.throws(() => readRelease(source), /SHA-256/);
+  }
+});
 
 test('every translation links to all installers, checksums and alternate languages', () => {
   const data = release();

@@ -61,7 +61,7 @@ Windows 和 macOS 版本仍在测试。Windows 可执行文件未经签名。Mac
 
 ### 版本更新
 
-PikPak Rust 启动时会检查新版本，每天最多自动检查一次。打开 **About** 可[更改设置或立即检查](docs/guide.zh-Hans.md#检查更新)。你可以自行决定何时下载和安装新版本。
+打开 **About**，选择 **Check for updates**。从 v0.15.0 起，点击 **Download update** 即可将匹配的安装包保存到「下载」文件夹并核对 SHA-256。[查看各平台的安装步骤](docs/guide.zh-Hans.md#检查更新)。如使用 v0.14.0 或更早版本，请先[手动下载新版](https://angusleung200.github.io/pikpak-rust/zh-Hans/)。
 
 ## 主要功能
 

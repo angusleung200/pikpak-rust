@@ -201,6 +201,7 @@ enum Event {
     Manage(manage::Update),
     Setup(Option<Result<setup::CheckedCli>>),
     Version(Result<semver::Version>),
+    Update(updates::Message),
     BrowserError,
     Auth(Result<Option<String>>),
     Logout(Result<()>),
@@ -209,6 +210,7 @@ enum Event {
 }
 
 struct Controller {
+    updater: updates::Session,
     cloud: Cloud,
     http: reqwest::blocking::Client,
     output: mpsc::Sender<Event>,
@@ -267,6 +269,7 @@ impl Controller {
         let http = https_client()?;
         let (output, incoming) = mpsc::channel();
         Ok(Self {
+            updater: updates::Session::default(),
             thumbnails: Thumbnails::start(cloud.clone(), cache, http.clone()),
             cloud,
             http,
@@ -1126,6 +1129,7 @@ impl Controller {
             Event::Manage(update) => self.management_event(app, update),
             Event::Setup(result) => self.finish_setup(app, result),
             Event::Version(result) => self.finish_update_check(app, result),
+            Event::Update(message) => self.handle_update(app, message),
             Event::BrowserError => self.notice(
                 app,
                 "Could not open the browser. Check your default browser settings.".into(),
@@ -1295,6 +1299,11 @@ impl Controller {
     }
 
     fn request_quit(&mut self, app: &Workspace) -> bool {
+        if self.updater.busy() {
+            self.desktop.show(app.window());
+            app.invoke_show_updates();
+            return false;
+        }
         if app.global::<crate::RenameTools>().get_started()
             && app.global::<crate::RenameTools>().get_working()
         {
@@ -1550,6 +1559,18 @@ pub fn run(
     });
     bind!(app, on_check_updates, |state, app| {
         state.check_updates(&app);
+    });
+    bind!(app, on_download_update, |state, app| {
+        state.download_update(&app);
+    });
+    bind!(app, on_cancel_update, |state, app| {
+        state.cancel_update(&app);
+    });
+    bind!(app, on_install_update, |state, app| {
+        state.install_update(&app);
+    });
+    bind!(app, on_show_download, |state, _app| {
+        state.show_update_folder();
     });
     bind!(app, on_auto_updates_changed, |state, app, enabled| {
         state.settings.updates.disabled = !enabled;

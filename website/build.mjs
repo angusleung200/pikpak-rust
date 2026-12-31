@@ -1,7 +1,7 @@
 import { copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readRelease } from './release.mjs';
+import { readRelease, updateFeed } from './release.mjs';
 import { render } from './page.mjs';
 import { locales, sitemap } from './locales.mjs';
 
@@ -16,5 +16,5 @@ for (const [language, { path }] of Object.entries(locales)) {
   writeFileSync(resolve(out, path, 'index.html'), render(release, language));
 }
 writeFileSync(resolve(out, 'sitemap.xml'), sitemap());
-writeFileSync(resolve(out, 'latest.json'), JSON.stringify({ version: release.tag.slice(1) }) + '\n');
+writeFileSync(resolve(out, 'latest.json'), updateFeed(release));
 console.log(`Built ${Object.keys(locales).length} languages for ${release.tag} in ${out}`);

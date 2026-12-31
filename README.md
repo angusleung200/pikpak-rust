@@ -61,7 +61,7 @@ If PikPak Rust cannot start the CLI, [check the executable path](docs/guide.md#i
 
 ### Updates
 
-PikPak Rust checks for a new release on startup at most once a day. Open **About** to [change this setting or check now](docs/guide.md#check-for-updates). You choose when to download and install a release.
+Open **About** and choose **Check for updates**. Starting with v0.15.0, **Download update** saves the matching package to Downloads and verifies its SHA-256. [Finish the update on your system](docs/guide.md#check-for-updates). On v0.14.0 or earlier, [download the new version](https://angusleung200.github.io/pikpak-rust/) once to get this feature.
 
 ## What you can do
 

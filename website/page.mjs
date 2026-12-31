@@ -83,8 +83,11 @@ export function render({ tag, packages, notes, sums }, language) {
         `${requirement} 选择 <strong>Sign in with PikPak</strong>，然后授予账号读取权限。无需安装官方桌面客户端。修改文件和云端下载需要额外授权。`
       )],
     [t('How do I check for an update?', '如何檢查更新？', '如何检查更新？'),
-      t('Open <strong>About</strong> and choose <strong>Check for updates</strong>. By default, the app checks once a day on startup. You can turn this off in the same window. <strong>View release</strong> opens GitHub so you can choose when to download.',
-        '開啟 <strong>About</strong>，選擇 <strong>Check for updates</strong>。程式預設在啟動時每天檢查一次，你可以在同一個視窗關閉這項功能。按 <strong>View release</strong> 可前往 GitHub 自行下載。', '打开 <strong>About</strong>，选择 <strong>Check for updates</strong>。应用默认在启动时每天检查一次，你可以在同一个窗口关闭这项功能。按 <strong>View release</strong> 可前往 GitHub 自行下载。')],
+      t(
+        'Open <strong>About</strong> and choose <strong>Check for updates</strong>. Starting with v0.15.0, <strong>Download update</strong> gets the matching package and verifies its SHA-256. You decide when to finish installation. Older versions use <strong>View release</strong>.',
+        '開啟 <strong>About</strong>，選擇 <strong>Check for updates</strong>。由 v0.15.0 起，按 <strong>Download update</strong> 可下載合適的套件並驗證 SHA-256，再由你決定何時完成安裝。舊版請使用 <strong>View release</strong>。',
+        '打开 <strong>About</strong>，选择 <strong>Check for updates</strong>。从 v0.15.0 起，点击 <strong>Download update</strong> 可下载匹配的安装包并验证 SHA-256，再由你决定何时完成安装。旧版请使用 <strong>View release</strong>。'
+      )],
     [t('Which build fits my computer?', '如何選擇適合的版本？', '如何选择适合的版本？'),
       t('On a Mac, check About This Mac for an Apple chip or Intel processor. On Windows, check System type under Settings → System → About. Choose x64 for Intel or AMD, and ARM64 for Arm. On Ubuntu 24.04, <code>uname -m</code> shows <code>x86_64</code> for x64 or <code>aarch64</code> for ARM64.',
         '在 Mac 上，請從「關於這台 Mac」查看是 Apple 晶片還是 Intel 處理器。Windows 請到「設定 → 系統 → 關於」查看系統類型。Intel 或 AMD 請選 x64，Arm 請選 ARM64。在 Ubuntu 24.04 執行 <code>uname -m</code>，<code>x86_64</code> 對應 x64，<code>aarch64</code> 對應 ARM64。', '在 Mac 上，请从「关于这台 Mac」查看是 Apple 芯片还是 Intel 处理器。Windows 请到「设置 → 系统 → 关于」查看系统类型。Intel 或 AMD 请选 x64，Arm 请选 ARM64。在 Ubuntu 24.04 运行 <code>uname -m</code>，<code>x86_64</code> 对应 x64，<code>aarch64</code> 对应 ARM64。')],

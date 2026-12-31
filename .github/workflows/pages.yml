@@ -20,11 +20,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A second deployment for a release at the push SHA can leave the old feed
+  # live. Dispatch the main-branch workflow as a fresh Pages deployment.
+  refresh-release:
+    if: >-
+      github.repository == 'angusleung200/pikpak-rust' &&
+      github.event_name == 'release' && !github.event.release.prerelease &&
+      startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Refresh stable downloads and desktop update feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+
   build:
     if: >-
       github.repository == 'angusleung200/pikpak-rust' &&
-      (github.ref == 'refs/heads/main' ||
-      (github.event_name == 'release' && !github.event.release.prerelease && startsWith(github.ref, 'refs/tags/v')))
+      github.event_name != 'release' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -1,4 +1,4 @@
-import { AboutSlint, ComboBox, ListView, Palette, ScrollView, LineEdit, CheckBox } from "std-widgets.slint";
+import { AboutSlint, ComboBox, ListView, Palette, ProgressIndicator, ScrollView, LineEdit, CheckBox } from "std-widgets.slint";
 import { Action, Artwork, Glyph, Icons, Theme, Splitter } from "controls.slint";
 import { CardData, GalleryRow, FolderLine, PathPart, Branch, BrowserItem, ListHead } from "gallery.slint";
 import { Tools, Tool, ToolRow, BatchSummary, DriveDialog } from "manage.slint";
@@ -40,6 +40,16 @@ export component Workspace inherits Window {
     in property <string> update-status;
     in property <string> available-version;
     in property <bool> checking-updates;
+    in property <bool> downloading-update;
+    in property <bool> update-ready;
+    in property <bool> opening-update;
+    in property <float> update-progress;
+    in property <string> install-label;
+    in property <string> install-hint;
+    callback download-update();
+    callback cancel-update();
+    callback install-update();
+    callback show-download();
     in-out property <bool> auto-updates;
     callback auto-updates-changed(bool);
     callback check-updates();
@@ -196,9 +206,16 @@ export component Workspace inherits Window {
     }
 
     function close-dialog() {
+        if root.opening-update { return; }
         root.about = false;
         root.signing-out = false;
         commands.focus();
+    }
+
+    public function show-updates() {
+        root.signing-out = false;
+        root.about = true;
+        dialog.focus();
     }
 
     function show-item-menu(id: string, px: length, py: length) {
@@ -800,8 +817,19 @@ export component Workspace inherits Window {
         x: 0; y: 0; height: 42px; width: root.width; background: Theme.selected;
         HorizontalLayout {
             alignment: center; spacing: 14px; padding: 5px;
-            Text { text: "PikPak Rust " + root.available-version + " is available."; vertical-alignment: center; color: Theme.ink; }
-            Action { label: "View release"; width: 125px; primary: true; invoked => { root.open-update(); } }
+            Text {
+                text: root.downloading-update ? root.update-status :
+                    "PikPak Rust " + root.available-version + (root.update-ready ? " is ready to install." : " is available.");
+                vertical-alignment: center; color: Theme.ink;
+            }
+            Action {
+                label: root.downloading-update || root.update-ready ? "View update" : "Download update";
+                width: 158px; primary: true; available: !root.checking-updates && !root.opening-update;
+                invoked => {
+                    root.show-updates();
+                    if !root.downloading-update && !root.update-ready { root.download-update(); }
+                }
+            }
             Action { label: "Later"; width: 74px; quiet: true; invoked => { root.dismissed-update = true; } }
         }
     }
@@ -906,7 +934,8 @@ export component Workspace inherits Window {
             TouchArea { clicked => { root.close-dialog(); } }
             Rectangle {
                 x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-                width: root.signing-out ? 380px : 448px; height: root.signing-out ? 172px : 350px;
+                width: root.signing-out ? 380px : 500px;
+                height: root.signing-out ? 172px : root.update-ready ? 444px : root.available-version == "" ? 350px : 400px;
                 background: Theme.panel; border-radius: 11px; border-width: 1px; border-color: Theme.edge;
                 TouchArea {}
                 VerticalLayout {
@@ -916,11 +945,45 @@ export component Workspace inherits Window {
                         text: "Playback will stop. Cached previews and the local search index for this account will be cleared.";
                         wrap: word-wrap; color: Theme.muted; font-size: 14px;
                     }
-                    if root.about: Text { text: root.update-status == "" ? "Check for a newer desktop release." : root.update-status; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
-                    if root.about: HorizontalLayout {
-                        height: 36px; spacing: 10px;
-                        Action { label: "Check for updates"; available: !root.checking-updates; invoked => { root.check-updates(); } }
-                        if root.available-version != "": Action { label: "View release"; primary: true; invoked => { root.open-update(); } }
+                    if root.about: VerticalLayout {
+                        spacing: 9px;
+                        if root.available-version != "": Text {
+                            color: Theme.accent; font-size: 15px; font-weight: 650;
+                            text: (root.update-ready ? "Ready to install " : root.downloading-update ? "Downloading " : "Update to ") + root.available-version;
+                        }
+                        Text {
+                            text: root.update-status == "" ? "Check for a newer desktop release." : root.update-status;
+                            color: Theme.muted; font-size: 14px; wrap: word-wrap;
+                        }
+                        if root.downloading-update: ProgressIndicator {
+                            progress: root.update-progress; indeterminate: root.update-progress == 0;
+                        }
+                        if root.update-ready: Text {
+                            text: root.install-hint; color: Theme.ink; font-size: 14px; wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            height: 36px; spacing: 8px;
+                            if root.downloading-update: Action {
+                                label: "Cancel download"; invoked => { root.cancel-update(); }
+                            }
+                            if !root.downloading-update && !root.update-ready: Action {
+                                label: "Check for updates"; available: !root.checking-updates;
+                                invoked => { root.check-updates(); }
+                            }
+                            if root.available-version != "" && !root.downloading-update && !root.update-ready: Action {
+                                label: "Download update"; primary: true; available: !root.checking-updates;
+                                invoked => { root.download-update(); }
+                            }
+                            if root.update-ready: Action {
+                                label: "Show in folder"; available: !root.opening-update;
+                                invoked => { root.show-download(); }
+                            }
+                            if root.update-ready: Action {
+                                label: root.opening-update ? "Preparing…" : root.install-label;
+                                primary: true; available: !root.opening-update;
+                                invoked => { root.install-update(); }
+                            }
+                        }
                     }
                     if root.about: CheckBox {
                         text: "Check on startup, once per day"; checked <=> root.auto-updates;
@@ -929,7 +992,11 @@ export component Workspace inherits Window {
                     if root.about: AboutSlint { height: 100px; }
                     HorizontalLayout {
                         height: 36px; spacing: 10px;
-                        Action { label: root.signing-out ? "Cancel" : "Close"; invoked => { root.close-dialog(); } }
+                        if root.about && root.available-version != "": Action {
+                            label: "View release"; quiet: true; available: !root.opening-update;
+                            invoked => { root.open-update(); }
+                        }
+                        Action { label: root.signing-out ? "Cancel" : root.downloading-update ? "Run in background" : "Close"; available: !root.opening-update; invoked => { root.close-dialog(); } }
                         if root.signing-out: Action { label: "Sign out"; invoked => { root.close-dialog(); root.account(); } }
                     }
                 }

@@ -15,7 +15,10 @@ export function readRelease({ tag_name: tag, draft, prerelease, assets }) {
         || !Number.isSafeInteger(asset.size) || asset.size <= 0) {
       throw new Error(`Missing or invalid release asset: ${name}`);
     }
-    return { url, size: `${(asset.size / 1e6).toFixed(1)} MB` };
+    if (!/^sha256:[0-9a-f]{64}$/.test(asset.digest)) {
+      throw new Error(`Missing or invalid SHA-256 for ${name}`);
+    }
+    return { url, size: `${(asset.size / 1e6).toFixed(1)} MB`, bytes: asset.size, sha256: asset.digest.slice(7) };
   }
   const packages = {};
   for (const arch of ['x64', 'arm64']) {
@@ -25,4 +28,15 @@ export function readRelease({ tag_name: tag, draft, prerelease, assets }) {
     packages[`ubuntu-${arch}`] = file(`pikpak-rust_${version}_${arch === 'x64' ? 'amd64' : arch}.deb`);
   }
   return { tag, packages, notes: `${repository}/releases/tag/${tag}`, sums: file('SHA256SUMS').url };
+}
+
+// v0.13 and v0.14 read the version here and reject responses over 1 KiB.
+// Clients construct their own GitHub URLs. This feed contains no executable paths.
+export function updateFeed({ tag, packages }) {
+  const files = Object.fromEntries(Object.entries(packages).map(
+    ([target, { bytes, sha256 }]) => [target, { bytes, sha256 }],
+  ));
+  const body = JSON.stringify({ version: tag.slice(1), packages: files }) + '\n';
+  if (Buffer.byteLength(body) > 1024) throw new Error('Update feed exceeds the legacy size limit');
+  return body;
 }

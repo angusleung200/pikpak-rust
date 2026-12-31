@@ -6,10 +6,12 @@ root=${PIKPAK_DIR%/*}
 if [[ $1 == -F && $2 == json ]]; then
     shift 2
 fi
-# Keep concurrent calls separate. An argument cannot contain NUL, and all test
-# arguments are UTF-8, so 0xff is available to terminate a record.
+# Linux transfer tests write concurrently. The macOS setup test makes a
+# single call and has no system flock. A 0xff byte ends each UTF-8 record.
 {
-    flock 9
+    if command -v flock >/dev/null 2>&1; then
+        flock 9
+    fi
     printf '%s\0' "$@" >&9
     printf '\377' >&9
 } 9>>"$root/calls"

@@ -26,6 +26,11 @@ aiff realmedia multipart pbtypes tcp udp rtsp rtp rtpmanager
 AUDIO = {"linux": "pulseaudio", "macos": "osxaudio", "windows": "wasapi2"}
 
 
+def resources(platform, root):
+    # macOS treats loose files in the framework version directory as nested code.
+    return root / "Resources" if platform == "macos" else root
+
+
 def output(*args, **kwargs):
     return subprocess.check_output(args, text=True, **kwargs).strip()
 
@@ -253,11 +258,12 @@ def desktop(args, root):
             files.append(copy(src, root / modules / src.name))
     if not (root / modules).is_dir():
         raise RuntimeError("No GIO TLS module in the SDK")
+    data = resources(args.platform, root)
     for path in ["share/licenses", "share/glib-2.0/schemas"]:
         if (sdk / path).is_dir():
-            shutil.copytree(sdk / path, root / path)
+            shutil.copytree(sdk / path, data / path)
     if (sdk / "share/versions.txt").is_file():
-        copy(sdk / "share/versions.txt", root / "share/versions.txt")
+        copy(sdk / "share/versions.txt", data / "share/versions.txt")
     if windows:
         dlls = windows_libraries(sdk, args.binary, files, *msvc_tools(args.arch))
         (root / "windows-dlls.txt").write_text("\n".join(dlls) + "\n", encoding="utf-8")
@@ -279,10 +285,11 @@ def stage(args):
         linux(args, root)
     else:
         desktop(args, root)
+    data = resources(args.platform, root)
     for name in ["GSTREAMER.md", "LGPL-2.1.txt"]:
-        copy(HERE / name, root / "licenses" / name)
+        copy(HERE / name, data / "licenses" / name)
     files = [p.relative_to(root).as_posix() for p in sorted(root.rglob("*")) if p.is_file()]
-    (root / "gstreamer.manifest").write_text("\n".join(files) + "\n", encoding="utf-8")
+    (data / "gstreamer.manifest").write_text("\n".join(files) + "\n", encoding="utf-8")
     print(f"Bundled {len(files)} runtime files for {args.platform}")
 
 

@@ -19,7 +19,12 @@ impl Bundle {
             .join("Frameworks/GStreamer.framework/Versions/1.0");
         #[cfg(not(target_os = "macos"))]
         let root = directory.join("runtime");
-        if !root.join("gstreamer.manifest").is_file() {
+        let manifest = if cfg!(target_os = "macos") {
+            "Resources/gstreamer.manifest"
+        } else {
+            "gstreamer.manifest"
+        };
+        if !root.join(manifest).is_file() {
             return None;
         }
         Some(Self {

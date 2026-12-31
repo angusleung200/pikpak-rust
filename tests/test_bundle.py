@@ -4,6 +4,7 @@ import importlib.util
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location(
@@ -14,6 +15,24 @@ spec.loader.exec_module(bundle)
 
 
 class BundleTests(unittest.TestCase):
+    def test_framework_resources_are_separate_from_code(self):
+        with TemporaryDirectory() as temp, patch.object(bundle, "desktop"):
+            for platform in ("macos", "windows"):
+                root = Path(temp) / platform
+                args = SimpleNamespace(
+                    platform=platform, sdk=Path(temp), dest=root, arch="arm64", binary=Path(__file__)
+                )
+                bundle.stage(args)
+                data = root / "Resources" if platform == "macos" else root
+                manifest = data / "gstreamer.manifest"
+                notice = data / "licenses/LGPL-2.1.txt"
+                self.assertTrue(notice.is_file())
+                self.assertIn(
+                    notice.relative_to(root).as_posix(), manifest.read_text().splitlines()
+                )
+                if platform == "macos":
+                    self.assertEqual(set(root.iterdir()), {data})
+
     def test_playback_plugins_are_required_in_each_native_layout(self):
         with TemporaryDirectory() as temp:
             for platform, audio in bundle.AUDIO.items():

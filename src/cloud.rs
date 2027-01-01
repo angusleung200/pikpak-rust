@@ -604,6 +604,36 @@ impl Cloud {
     pub fn entry(&self, id: &str) -> Result<Entry> {
         let item: RawEntry =
             self.json(vec!["get".into(), "--raw".into(), "--".into(), id.into()])?;
+        Self::single_entry(item)
+    }
+
+    // The same metadata lookup also contains the named media renditions.
+    // Never restore an old playhead against a replacement with the same ID.
+    pub(crate) fn playback_metadata(
+        &self,
+        expected: &Entry,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Value> {
+        let args = [
+            "get".into(),
+            "--raw".into(),
+            "--".into(),
+            expected.id.clone(),
+        ];
+        let bytes = self.execute_until(&args, Duration::from_secs(25), true, Some(cancelled))?;
+        let data: Value = serde_json::from_slice(&bytes)
+            .context(tr!("PikPak returned an unexpected response"))?;
+        let current = Self::single_entry(
+            RawEntry::deserialize(&data).context(tr!("PikPak returned an unexpected response"))?,
+        )?;
+        anyhow::ensure!(
+            current.id == expected.id && current.revision == expected.revision,
+            tr!("The item changed. Refresh the folder and open it again.")
+        );
+        Ok(data)
+    }
+
+    fn single_entry(item: RawEntry) -> Result<Entry> {
         normalize(
             RawPage {
                 files: Some(vec![item]),
@@ -677,7 +707,11 @@ impl Cloud {
         self.read_sources(id, Some(cancelled))
     }
 
-    fn read_sources(&self, id: &str, cancelled: Option<&dyn Fn() -> bool>) -> Result<Sources> {
+    pub(crate) fn read_sources(
+        &self,
+        id: &str,
+        cancelled: Option<&dyn Fn() -> bool>,
+    ) -> Result<Sources> {
         let args = [
             "get".into(),
             "--url-type=all".into(),

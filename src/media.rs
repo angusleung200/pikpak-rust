@@ -9,6 +9,10 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+// A byte-range request can take longer than opening the first frame. Give
+// the decoder one bounded seek window, including any earlier keyframe reads.
+pub(crate) const SEEK_TIMEOUT: Duration = Duration::from_secs(30);
+
 #[derive(Clone)]
 pub struct Pixels {
     pub width: u32,
@@ -170,6 +174,11 @@ impl ReadRate {
         let counter = self.bytes.clone();
         pipeline.connect("source-setup", false, move |values| {
             let source = values.get(1)?.get::<gst::Element>().ok()?;
+            if source.factory().is_some_and(|f| f.name() == "souphttpsrc")
+                && source.has_property_with_type("timeout", u32::static_type())
+            {
+                source.set_property("timeout", 25u32);
+            }
             let pad = source.static_pad("src")?;
             let bytes = counter.clone();
             pad.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
@@ -467,7 +476,7 @@ impl Active {
             return Ok(false);
         }
         let elapsed = wait.since.elapsed();
-        anyhow::ensure!(elapsed < Duration::from_secs(30), tr!("Seek timed out"));
+        anyhow::ensure!(elapsed < SEEK_TIMEOUT, tr!("Seek timed out"));
         // FLV's keyframe index is sometimes incomplete on the first pass.
         // Reissue the same target once if the decoder never prerolls.
         if elapsed >= Duration::from_secs(3)
@@ -985,6 +994,108 @@ mod tests {
                 .0,
             2
         );
+    }
+
+    #[cfg(unix)]
+    fn reconnect_fixture() -> (tempfile::TempDir, crate::cloud::Cloud, crate::cloud::Entry) {
+        let tmp = tempfile::tempdir().unwrap();
+        let cloud = crate::cloud::Cloud {
+            binary: std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/pikpak.sh")
+                .into_os_string(),
+            profile: tmp.path().join("profile"),
+        };
+        std::fs::write(
+            tmp.path().join("reply-get --raw"),
+            r#"{"id":"clip","kind":"drive#file","name":"test.mp4","size":8192,"hash":"v1"}"#,
+        )
+        .unwrap();
+        let entry = cloud.entry("clip").unwrap();
+        (tmp, cloud, entry)
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn seek_recovery_rejects_a_replaced_file_before_requesting_a_url() {
+        let (tmp, cloud, mut entry) = reconnect_fixture();
+        entry.revision = "old".into();
+        let sources = crate::cloud::Sources {
+            original: crate::cloud::https_url("https://example.invalid/expired"),
+            stream: None,
+            resolution: String::new(),
+        };
+        let choices = quality::initial(&sources, true, 720);
+        let check = quality::Check::recover(
+            0,
+            &choices[0],
+            cloud,
+            entry,
+            quality::Switch {
+                serial: 2,
+                position: 6.,
+                duration: 12.,
+                video: true,
+                allow_copy: false,
+            },
+        );
+        let result = check.incoming.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(matches!(result, quality::Checked::RefreshFailed(message)
+            if message.contains("item changed")));
+        let calls = std::fs::read(tmp.path().join("calls")).unwrap();
+        assert!(!String::from_utf8_lossy(&calls).contains("--url-type"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    #[ignore = "requires a local 12-second HTTPS fixture with red, green and blue thirds"]
+    fn refreshed_source_decodes_at_the_jump_before_resuming() {
+        let url = fixture_url();
+        let (tmp, cloud, entry) = reconnect_fixture();
+        std::fs::write(
+            tmp.path().join("reply-get --url-type=all"),
+            serde_json::json!({"download_url":url.as_str()}).to_string(),
+        )
+        .unwrap();
+        let sources = crate::cloud::Sources {
+            original: Some(url.join("expired.mp4").unwrap()),
+            stream: None,
+            resolution: String::new(),
+        };
+        let choices = quality::initial(&sources, true, 720);
+        let check = quality::Check::recover(
+            0,
+            &choices[0],
+            cloud,
+            entry,
+            quality::Switch {
+                serial: 23,
+                position: 6.,
+                duration: 12.,
+                video: true,
+                allow_copy: false,
+            },
+        );
+        let quality::Checked::Ready(ready) = check
+            .incoming
+            .recv_timeout(Duration::from_secs(15))
+            .unwrap()
+        else {
+            panic!("the renewed source should be ready at the requested position")
+        };
+        assert!(ready.local.is_none());
+        assert!(ready.refreshed.as_ref() == Some(&url));
+        let frame = ready.player.frame.lock().unwrap().take().unwrap();
+        assert_eq!((frame.serial, frame.second), (23, Some(6)));
+        assert!(frame.pixels.rgb[1] > 175);
+        status_after(&ready.player, |p, _, m| {
+            (p - 6.).abs() < 0.1 && m == "Paused"
+        });
+        ready
+            .player
+            .commands
+            .send(Control::SetPlaying(true))
+            .unwrap();
+        status_after(&ready.player, |p, _, m| p > 6.1 && m.is_empty());
     }
 
     #[test]

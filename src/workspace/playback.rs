@@ -73,6 +73,12 @@ enum StartAction {
 }
 
 impl VideoStart {
+    // Opening a decoder and seeking to a saved position are two separate
+    // operations. A valid preroll must not spend the seek's timeout budget.
+    fn seeking(&mut self, now: Instant) {
+        self.deadline = Some(now + crate::media::SEEK_TIMEOUT + Duration::from_secs(2));
+    }
+
     fn select(&mut self, choices: &[Choice], pending: bool, now: Instant) -> StartAction {
         if self.deadline.is_some_and(|time| now < time) {
             return StartAction::Wait;
@@ -168,6 +174,9 @@ pub(super) struct Session {
     choices_rx: Option<mpsc::Receiver<Vec<Choice>>>,
     poster_rx: Option<mpsc::Receiver<Pixels>>,
     checking: Option<Check>,
+    // While reconnecting there is no working decoder to fall back to. Keep
+    // the outstanding target separate from any newer drag or keyboard jump.
+    recovering: Option<f32>,
     captions: Captions,
     caption_rx: Option<mpsc::Receiver<Result<Option<Captions>>>>,
     rate_pending: bool,
@@ -276,6 +285,7 @@ impl Session {
         self.adaptive = Adaptive::default();
         self.spans.clear();
         self.checking = None;
+        self.recovering = None;
         self.resume_deadline = None;
         self.choices_rx = None;
         self.poster_rx = None;
@@ -379,6 +389,7 @@ impl Session {
     fn play_source(&mut self, app: &Workspace) {
         self.resume_deadline = self
             .resume_at
+            .filter(|_| self.opening.is_none())
             .map(|_| Instant::now() + Duration::from_secs(12));
         let Some(choice) = self.choices.get(self.quality_index) else {
             self.player_failed = true;
@@ -429,6 +440,7 @@ impl Session {
         self.pending = None;
         self.choices.clear();
         self.checking = None;
+        self.recovering = None;
         self.opening = None;
         self.resume_deadline = None;
         self.choices_rx = None;
@@ -477,11 +489,16 @@ impl Session {
     }
 
     fn seek_to(&mut self, app: &Workspace, seconds: f32, relative: bool) {
-        self.cancel_switch(app);
+        if self.recovering.is_none() {
+            self.cancel_switch(app);
+        }
         self.adaptive.reset(Instant::now(), 5);
         let deck = self.transport(app);
         let duration = deck.get_duration();
-        if !deck.get_seekable() || self.player.is_none() || !seconds.is_finite() {
+        if !deck.get_seekable()
+            || (self.player.is_none() && self.recovering.is_none())
+            || !seconds.is_finite()
+        {
             return;
         }
         let target = if relative {
@@ -557,7 +574,72 @@ impl Session {
         );
     }
 
+    fn newer_seek_pending(&self) -> bool {
+        self.recovering
+            .zip(self.seek.as_ref())
+            .is_some_and(|(initial, seek)| seek.target != initial)
+    }
+
+    fn recover_seek(&mut self, app: &Workspace, cloud: &Cloud) -> bool {
+        let (Some(seek), Some(entry), Some(choice)) = (
+            self.seek.as_ref(),
+            self.current.as_ref(),
+            self.choices.get(self.quality_index),
+        ) else {
+            return false;
+        };
+        if self.checking.is_some() || choice.local.is_some() || choice.url.scheme() != "https" {
+            return false;
+        }
+        let deck = self.transport(app);
+        let request = quality::Switch {
+            serial: self.serial + 1,
+            position: seek.target,
+            duration: deck.get_duration(),
+            video: entry.kind == Kind::Video,
+            allow_copy: false,
+        };
+        let check = Check::recover(
+            self.quality_index,
+            choice,
+            cloud.clone(),
+            entry.clone(),
+            request,
+        );
+        deck.set_checking(true);
+        deck.set_quality_note(tr!("Reconnecting at the requested position…").into());
+        deck.set_buffer_percent(100);
+        deck.set_read_speed("".into());
+        self.recovering = Some(seek.target);
+        self.checking = Some(check);
+        self.opening = None;
+        self.resume_deadline = None;
+        self.player = None;
+        true
+    }
+
+    fn fail_recovery(&mut self, app: &Workspace, message: &str) {
+        self.checking = None;
+        self.recovering = None;
+        self.remember_interruption(self.transport(app).get_position());
+        let deck = self.transport(app);
+        deck.set_checking(false);
+        deck.set_quality_note("".into());
+        deck.set_quality_index(self.quality_index as i32);
+        deck.set_loading_source(false);
+        deck.set_is_playing(false);
+        deck.set_player_status(message.into());
+        deck.set_source_failed(true);
+    }
+
     fn cancel_switch(&mut self, app: &Workspace) {
+        if self.recovering.is_some() {
+            self.fail_recovery(
+                app,
+                tr!("Playback stopped. Press Play to retry or switch quality."),
+            );
+            return;
+        }
         if self.checking.take().is_none() {
             return;
         }
@@ -596,12 +678,16 @@ impl Session {
             video: !deck.get_audio_only(),
             allow_copy: !deck.get_adaptive() && deck.get_allow_copy() && choice.local.is_none(),
         };
+        let target = request.position;
         let check = Check::start(index, choice.playback_url().clone(), request);
         self.command(Control::SetPlaying(false));
         deck.set_checking(true);
         deck.set_quality_index(index as i32);
         deck.set_quality_note(tr!("Switching to {}…", choice.label()).into());
         deck.set_player_status(tr!("Switching quality…").into());
+        if self.recovering.is_some() {
+            self.recovering = Some(target);
+        }
         self.checking = Some(check);
     }
 
@@ -656,7 +742,11 @@ impl Session {
         }
         if let Some(check) = &self.checking {
             let index = check.index;
-            let result = check.incoming.try_iter().last();
+            let result = match check.incoming.try_recv() {
+                Ok(update) => Some(check.incoming.try_iter().last().unwrap_or(update)),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => Some(Checked::Failed),
+            };
             let deck = self.transport(app);
             match result {
                 None => {}
@@ -665,6 +755,13 @@ impl Session {
                 }
                 Some(Checked::Progress(percent)) => {
                     deck.set_quality_note(tr!("Preparing… {}%", percent).into())
+                }
+                Some(Checked::RefreshFailed(message)) => self.fail_recovery(app, &message),
+                Some(Checked::Failed) if self.recovering.is_some() => {
+                    self.fail_recovery(
+                        app,
+                        tr!("Cannot decode this position. Retry or switch quality."),
+                    );
                 }
                 Some(Checked::Failed) => {
                     self.adaptive.reject(index);
@@ -682,18 +779,27 @@ impl Session {
                     deck.set_quality_note("".into());
                     deck.set_quality_index(index as i32);
                     deck.set_buffer_spans(model(Vec::new()));
-                    if deck.get_adaptive() {
+                    if deck.get_adaptive() && self.recovering.is_none() {
                         deck.invoke_feedback(
                             tr!("Auto  ·  {}", self.choices[index].label()).into(),
                         );
                     }
-                    deck.set_audio_index(0);
-                    deck.set_sub_index(0);
                     let (audio, subtitles) = ready.tracks.take().unwrap_or_default();
+                    let keep_track = |index: i32, len: usize| {
+                        if ready.refreshed.is_some() && (index as usize) < len {
+                            index
+                        } else {
+                            0
+                        }
+                    };
+                    let audio_index = keep_track(deck.get_audio_index(), audio.len());
+                    let sub_index = keep_track(deck.get_sub_index(), subtitles.len());
                     deck.set_audio(model(audio.into_iter().map(SharedString::from).collect()));
                     deck.set_subtitles(model(
                         subtitles.into_iter().map(SharedString::from).collect(),
                     ));
+                    deck.set_audio_index(audio_index);
+                    deck.set_sub_index(sub_index);
                     deck.set_buffer_percent(100);
                     deck.set_read_speed("".into());
                     deck.set_seek_preview(Default::default());
@@ -707,6 +813,15 @@ impl Session {
                     });
                     deck.set_resume_from("".into());
                     let level = deck.get_audio_level();
+                    if let Some(target) = self.recovering
+                        && !self.newer_seek_pending()
+                    {
+                        deck.set_position(target);
+                    }
+                    let refreshed = ready.refreshed.is_some();
+                    if let Some(url) = ready.refreshed.take() {
+                        self.choices[index].url = url;
+                    }
                     if let Some(local) = ready.local.take() {
                         self.choices[index].local = Some(local);
                     }
@@ -715,7 +830,11 @@ impl Session {
                     self.adaptive.reset(Instant::now(), 10);
                     self.spans.clear();
                     self.checking = None;
-                    self.seek = None;
+                    let moved = self.newer_seek_pending();
+                    self.recovering = None;
+                    if !moved {
+                        self.seek = None;
+                    }
                     self.scrub_hold = false;
                     self.resume_at = None;
                     self.resume_deadline = None;
@@ -724,7 +843,18 @@ impl Session {
                     self.player_failed = false;
                     self.player = Some(ready.player);
                     self.command(Control::Volume(level));
-                    self.command(Control::SetPlaying(!self.paused));
+                    if audio_index > 0 {
+                        self.command(Control::Audio(audio_index as usize));
+                    }
+                    if sub_index > 0 {
+                        self.command(Control::Subtitle(sub_index as usize));
+                    }
+                    if !moved {
+                        self.command(Control::SetPlaying(!self.paused));
+                    }
+                    if refreshed {
+                        self.update_preview_sources(app);
+                    }
                 }
             }
         }
@@ -861,7 +991,7 @@ impl Session {
         self.transport(app).set_source_failed(self.player_failed);
     }
 
-    fn tick(&mut self, app: &Workspace) {
+    fn tick(&mut self, app: &Workspace, cloud: &Cloud) {
         if let Some(pending) = self.pending.take() {
             match pending.try_recv() {
                 Ok(response) => self.receive(app, response),
@@ -907,6 +1037,9 @@ impl Session {
                         .take()
                         .unwrap_or_else(|| tr!("Could not open a playable stream.").into());
                     self.opening = None;
+                    if self.recover_seek(app, cloud) {
+                        return;
+                    }
                     self.remember_interruption(self.transport(app).get_position());
                     self.command(Control::Stop);
                     let deck = self.transport(app);
@@ -1021,7 +1154,12 @@ impl Session {
                     {
                         continue;
                     }
-                    if duration > 0. && self.rate_pending {
+                    if duration > 0.
+                        && self.rate_pending
+                        && self.resume_at.is_none()
+                        && self.seek.is_none()
+                        && !waiting_for_frame
+                    {
                         let speed = deck.get_speed_index() as usize;
                         if speed > 0
                             && let Some(rate) = RATES.get(speed)
@@ -1033,6 +1171,7 @@ impl Session {
                     if duration > 0.0
                         && let Some(resume) = self.resume_at.take()
                     {
+                        self.resume_deadline = None;
                         self.seek = Some(PendingSeek::new(resume, duration, Instant::now(), false));
                         self.resume_until = Some(Instant::now() + Duration::from_secs(8));
                     }
@@ -1096,6 +1235,9 @@ impl Session {
                         start.deadline = Some(Instant::now());
                         return;
                     }
+                    if self.recover_seek(app, cloud) {
+                        return;
+                    }
                     self.remember_interruption(self.transport(app).get_position());
                     self.transport(app).set_is_playing(false);
                     self.transport(app).set_player_status(message.into());
@@ -1110,6 +1252,9 @@ impl Session {
             .as_mut()
             .and_then(|seek| seek.take_due(Instant::now()))
         {
+            if let Some(start) = &mut self.opening {
+                start.seeking(Instant::now());
+            }
             self.command(Control::Seek(target));
             if !self.paused && !self.scrub_hold && self.checking.is_none() {
                 self.command(Control::SetPlaying(true));
@@ -1132,8 +1277,12 @@ impl Session {
             .filter(|frame| frame.serial == self.serial);
         if frame.is_some()
             && let Some(start) = &mut self.opening
+            && !start.prerolled
         {
             start.prerolled = true;
+            if self.resume_at.is_some() {
+                self.resume_deadline = Some(Instant::now() + Duration::from_secs(12));
+            }
         }
         if let Some(frame) = frame
             && self.resume_at.is_none()
@@ -1243,7 +1392,7 @@ impl Controller {
             .map(|(id, s)| (*id, s))
             .chain(std::iter::once((0, &mut self.inline)))
         {
-            item.tick(app);
+            item.tick(app, &self.cloud);
             if let Some(entry) = item.after_tick(app, &mut self.library) {
                 advance = Some((id, entry));
             }
@@ -1744,6 +1893,47 @@ mod tests {
         assert_eq!(start.select(&choices, false, expired), StartAction::Play(1));
         start.deadline = Some(expired);
         assert_eq!(start.select(&choices, false, expired), StartAction::Failed);
+    }
+
+    #[test]
+    fn late_preroll_gets_a_separate_bounded_seek_window() {
+        let now = Instant::now();
+        let mut opening = VideoStart::default();
+        let mut choices = streams("1080p");
+        choices.truncate(1);
+        assert_eq!(opening.select(&choices, false, now), StartAction::Play(0));
+        let seek_at = now + Duration::from_secs(14);
+        opening.prerolled = true;
+        opening.seeking(seek_at);
+        assert_eq!(
+            opening.select(&choices, false, seek_at + Duration::from_secs(16)),
+            StartAction::Wait
+        );
+        assert_eq!(
+            opening.select(
+                &choices,
+                false,
+                seek_at + crate::media::SEEK_TIMEOUT + Duration::from_secs(3)
+            ),
+            StartAction::Failed
+        );
+    }
+
+    #[test]
+    fn newer_jump_survives_an_in_flight_reconnect() {
+        let now = Instant::now();
+        let mut session = Session {
+            paused: true,
+            recovering: Some(27.),
+            seek: Some(PendingSeek::new(27., 100., now, false)),
+            ..Default::default()
+        };
+        assert!(!session.newer_seek_pending());
+        session.seek = Some(PendingSeek::new(65., 100., now, true));
+        assert!(session.newer_seek_pending());
+        session.remember_interruption(17.);
+        assert_eq!(session.resume_at, Some(65.));
+        assert!(session.paused);
     }
 
     #[test]

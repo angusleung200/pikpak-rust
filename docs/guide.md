@@ -153,7 +153,9 @@ When the connection slows down, the player requests smaller sections of MPEG-TS 
 
 Open **Continue watching** to resume, remove one item, or clear the history. The app keeps up to 100 unfinished items per account. It resumes only when the file revision matches. Choose **Start over** to return to the beginning.
 
-If the connection drops during a jump, choose **Try again** in the same player. For a seekable stream, the player returns to your requested time and keeps the previous play or pause state. The pending jump stays in memory until playback recovers. It does not replace your saved progress if you close the player before the jump succeeds.
+If a stream fails during a jump, PikPak Rust checks that the file has not changed, requests a fresh playback link and tries once to return to the selected time. If you jump again while it reconnects, the most recent position wins. The player keeps the play or pause state. Reconnecting does not start a full temporary download.
+
+If recovery fails, select **Try again** in the same player or choose another quality. If the file changed, refresh its folder and open it again. Closing the player before a successful jump leaves your saved progress intact.
 
 **Playlist** follows the folder's sort order for audio and video. In **Settings**, choose **Auto next**, **Stop after item**, **Repeat one**, or **Loop playlist**. During the five-second countdown, choose **Cancel** or **Play now**.
 
@@ -279,6 +281,8 @@ For a local build, replace `pikpak-rust` in the Ubuntu command with `./target/re
 The app uses `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` when set to absolute paths. The user installer respects `XDG_DATA_HOME`. Treat the profile and preview cache as private when reporting bugs.
 
 ## Version notes
+
+Version 0.17.2 gives slow seeks a separate timeout and reconnects once after an interrupted jump.
 
 Version 0.17.1 adds Ubuntu 26.04 support to both the AMD64 and ARM64 packages and keeps Ubuntu 24.04 support.
 

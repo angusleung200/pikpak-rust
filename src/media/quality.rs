@@ -1,5 +1,5 @@
 use super::*;
-use crate::cloud::{Cloud, Sources, https_url};
+use crate::cloud::{Cloud, Entry, Sources, https_url};
 use anyhow::ensure;
 use serde_json::Value;
 use std::io::{Read, Write};
@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 const DEFAULT_HEIGHT: u64 = 1080;
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Source {
     Original,
     Automatic,
@@ -210,6 +210,7 @@ pub struct Ready {
     pub player: Player,
     pub tracks: Option<(Vec<String>, Vec<String>)>,
     pub local: Option<(tempfile::TempDir, Url)>,
+    pub refreshed: Option<Url>,
 }
 
 pub enum Checked {
@@ -217,6 +218,7 @@ pub enum Checked {
     Preparing,
     Progress(i32),
     Failed,
+    RefreshFailed(String),
 }
 
 pub struct Check {
@@ -232,6 +234,57 @@ impl Drop for Check {
 }
 
 impl Check {
+    // Reopen the same rendition in a fresh decoder. The signed URL can
+    // change, but the file revision, requested time and quality must match.
+    // This path never calls prepare() or starts a full temporary download.
+    pub fn recover(
+        index: usize,
+        choice: &Choice,
+        cloud: Cloud,
+        entry: Entry,
+        switch: Switch,
+    ) -> Self {
+        let (source, height) = (choice.source, choice.height);
+        let (sender, incoming) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stop = cancel.clone();
+        thread::spawn(move || {
+            let reopen = || -> Result<Ready> {
+                let cancelled = || stop.load(Ordering::Acquire);
+                let raw = cloud.playback_metadata(&entry, &cancelled)?;
+                ensure!(!cancelled(), "Cancelled");
+                let url = match source {
+                    Source::Original => cloud.read_sources(&entry.id, Some(&cancelled))?.original,
+                    Source::Automatic => cloud.read_sources(&entry.id, Some(&cancelled))?.stream,
+                    Source::Rendition => renditions(&raw)
+                        .into_iter()
+                        .find(|c| c.height == height)
+                        .map(|c| c.url),
+                }
+                .context(tr!("PikPak did not return a playable source."))?;
+                ensure!(!cancelled(), "Cancelled");
+                let mut ready = switch
+                    .open_source(url.clone(), &stop, transport_stream(&url))
+                    .map_err(|_| {
+                        anyhow::anyhow!(tr!(
+                            "Could not return to this position. Retry or switch quality."
+                        ))
+                    })?;
+                ready.refreshed = Some(url);
+                Ok(ready)
+            };
+            let _ = sender.send(match reopen() {
+                Ok(ready) => Checked::Ready(Box::new(ready)),
+                Err(error) => Checked::RefreshFailed(error.to_string()),
+            });
+        });
+        Self {
+            index,
+            incoming,
+            cancel,
+        }
+    }
+
     pub fn start(index: usize, url: Url, switch: Switch) -> Self {
         let (sender, incoming) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -327,7 +380,7 @@ impl Switch {
             paused: true,
         })?;
         let start = Instant::now();
-        let deadline = start + Duration::from_secs(12);
+        let mut deadline = start + Duration::from_secs(15);
         let mut tracks = None;
         let mut sought = false;
         let mut decoded = false;
@@ -368,9 +421,13 @@ impl Switch {
                     }
                     let target = self.position.clamp(0., (duration - 0.05).max(0.));
                     if !sought && target > 0.1 {
+                        if self.video && !decoded {
+                            continue;
+                        }
                         *frame = None;
                         send(Control::Seek(target))?;
                         sought = true;
+                        deadline = Instant::now() + SEEK_TIMEOUT;
                         continue;
                     }
                     if (position - target).abs() > 0.75
@@ -386,6 +443,7 @@ impl Switch {
                         player,
                         tracks,
                         local: None,
+                        refreshed: None,
                     });
                 }
                 Playback::RateFailed { .. } | Playback::Buffered { .. } => {}

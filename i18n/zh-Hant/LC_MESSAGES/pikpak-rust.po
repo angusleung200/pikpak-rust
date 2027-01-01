@@ -490,6 +490,9 @@ msgstr "無法開啟檔案。"
 msgid "Could not open the saved path. Check the file and its default application."
 msgstr "無法開啟儲存位置，請檢查檔案及預設應用程式。"
 
+msgid "Could not return to this position. Retry or switch quality."
+msgstr "未能返回指定位置。請重試或切換畫質。"
+
 msgid "Could not save playback history and shortcuts."
 msgstr "無法儲存播放記錄及捷徑。"
 
@@ -1300,6 +1303,9 @@ msgstr "最近使用的位置"
 msgid "Recently added"
 msgstr "最近新增"
 
+msgid "Reconnecting at the requested position…"
+msgstr "正在重新連線並返回指定位置…"
+
 msgid "Recycle bin"
 msgstr "資源回收筒"
 
@@ -1800,6 +1806,9 @@ msgstr "下載檔案已遺失或變更，請重新下載。"
 
 msgid "The file is no longer available."
 msgstr "檔案已無法使用。"
+
+msgid "The item changed. Refresh the folder and open it again."
+msgstr "項目已變更，請重新整理資料夾後再開啟。"
 
 msgid "The item moved or was removed. Refresh the local index."
 msgstr "項目已移動或被移除，請更新本機索引。"

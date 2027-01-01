@@ -1,4 +1,5 @@
 use crate::cloud::{self, Cloud, Entry, Kind, Page, SortBy, SortOrder, Sources, xdg};
+use crate::i18n::Language;
 use crate::media::Pixels;
 use crate::thumbnails::{Job, Thumbnails, https_client, remote_image};
 use crate::{
@@ -74,6 +75,7 @@ impl Volume {
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 struct BrowseSettings {
+    language: Language,
     order: SortOrder,
     list: bool,
     left_width: u32,
@@ -99,6 +101,7 @@ impl BrowseSettings {
     }
 
     fn apply(&self, app: &Workspace) {
+        app.set_language_index(self.language as i32);
         self.volume.apply(&app.global());
         app.set_list_mode(self.list);
         app.set_preferred_left(self.left_width as f32);
@@ -192,7 +195,7 @@ fn inspect_folder(mut list: impl FnMut(bool, &str) -> Result<Page>) -> Result<Pa
         cursor = folders.next;
         anyhow::ensure!(
             seen.insert(cursor.clone()),
-            "PikPak repeated a folder page."
+            tr!("PikPak repeated a folder page.")
         );
     }
 }
@@ -346,7 +349,9 @@ impl Controller {
         self.busy = true;
         self.update_nav(app);
         if login {
-            app.set_status("Approve read access in the official PikPak browser window.".into());
+            app.set_status(
+                tr!("Approve read access in the official PikPak browser window.").into(),
+            );
         }
         self.background(move |cloud| {
             Event::Auth(if login {
@@ -408,9 +413,9 @@ impl Controller {
             self.busy = true;
             app.set_status(
                 if location.query.is_empty() {
-                    "Loading folder…"
+                    tr!("Loading folder…")
                 } else {
-                    "Searching My Drive…"
+                    tr!("Searching My Drive…")
                 }
                 .into(),
             );
@@ -549,9 +554,42 @@ impl Controller {
         self.save_settings(app);
     }
 
+    fn choose_language(&mut self, app: &Workspace, language: Language) {
+        let previous = self.settings.language;
+        if language == previous {
+            return;
+        }
+        let platform_hint = app.get_update_status() == updates::platform_hint();
+        if language.select().is_err() {
+            app.set_language_index(previous as i32);
+            self.notice(app, tr!("Could not change the language.").into());
+            return;
+        }
+        self.settings.language = language;
+        app.set_language_index(language as i32);
+        app.set_status(previous.refresh_status(&app.get_status()));
+        app.set_install_hint(updates::install_hint().into());
+        app.set_update_status(if platform_hint {
+            updates::platform_hint().into()
+        } else {
+            previous.refresh_status(&app.get_update_status())
+        });
+        // Refresh labels without navigating, resetting the selection, or reloading the drive.
+        self.render_path(app);
+        self.render_tree(app);
+        self.render_gallery(app);
+        self.library.shortcuts(app);
+        self.transfers.present(app);
+        self.catalog.refresh_language(app, previous);
+        for session in self.viewers.values().chain(std::iter::once(&self.inline)) {
+            session.refresh_language(app, previous);
+        }
+        self.save_settings(app);
+    }
+
     fn save_settings(&self, app: &Workspace) {
         if self.settings.save(&self.settings_path).is_err() {
-            app.set_status("Could not save your view settings for next time.".into());
+            app.set_status(tr!("Could not save your view settings for next time.").into());
         }
     }
 
@@ -661,9 +699,9 @@ impl Controller {
         rows.push(FolderLine {
             id: folder.item.id.as_str().into(),
             title: if folder.loading {
-                format!("{}…", folder.item.name).into()
+                format!("{}…", folder.item.display_name()).into()
             } else {
-                folder.item.name.as_str().into()
+                folder.item.display_name().into()
             },
             depth,
             open: folder.open,
@@ -686,7 +724,7 @@ impl Controller {
         if !folder.cursor.is_empty() {
             rows.push(FolderLine {
                 id: format!("more-folders:{id}").into(),
-                title: "More folders".into(),
+                title: tr!("More folders").into(),
                 depth: depth + 1,
                 open: false,
                 expandable: false,
@@ -725,7 +763,7 @@ impl Controller {
         app.set_tree_index(chosen as i32);
     }
 
-    fn render_location(&mut self, app: &Workspace) {
+    fn render_path(&self, app: &Workspace) {
         let mut names = Vec::new();
         let mut id = Some(self.location.folder.as_str());
         while let Some(key) = id {
@@ -737,19 +775,19 @@ impl Controller {
             }
             names.push(PathPart {
                 id: key.into(),
-                title: node.item.name.as_str().into(),
+                title: node.item.display_name().into(),
             });
             id = node.parent.as_deref();
         }
         let title = self
             .folders
             .get(&self.location.folder)
-            .map(|folder| folder.item.name.as_str())
-            .unwrap_or("My Drive");
+            .map(|folder| folder.item.display_name())
+            .unwrap_or(tr!("My Drive"));
         let title = if self.location.query.is_empty() {
             title.to_owned()
         } else {
-            format!("Results for “{}”", self.location.query)
+            tr!("Results for “{}”", self.location.query)
         };
         names.reverse();
         if names.len() > 3 {
@@ -758,12 +796,16 @@ impl Controller {
         if !self.location.query.is_empty() {
             names = vec![PathPart {
                 id: "".into(),
-                title: "My Drive".into(),
+                title: tr!("My Drive").into(),
             }];
         }
         app.set_path(model(names));
         app.set_title_text(title.into());
         self.render_tabs(app);
+    }
+
+    fn render_location(&mut self, app: &Workspace) {
+        self.render_path(app);
         app.set_status("".into());
         self.location.filters.apply(app);
         app.set_searching(!self.location.query.is_empty() || self.location.filters.active());
@@ -814,11 +856,11 @@ impl Controller {
             .collect();
         let count = self.gallery.entries.len();
         let categories = [
-            (Kind::Folder, "Folders"),
-            (Kind::Video, "Videos"),
-            (Kind::Audio, "Audio"),
-            (Kind::Image, "Images"),
-            (Kind::File, "Other files"),
+            (Kind::Folder, tr!("Folders")),
+            (Kind::Video, tr!("Videos")),
+            (Kind::Audio, tr!("Audio")),
+            (Kind::Image, tr!("Images")),
+            (Kind::File, tr!("Other files")),
         ];
         let contents = categories
             .into_iter()
@@ -838,7 +880,15 @@ impl Controller {
         app.set_contents(model(contents));
         app.set_entry_count(count as i32);
         app.set_count_text(if self.account.is_some() {
-            format!("{count} {}", if count == 1 { "item" } else { "items" }).into()
+            format!(
+                "{count} {}",
+                if count == 1 {
+                    tr!("item")
+                } else {
+                    tr!("items")
+                }
+            )
+            .into()
         } else {
             "".into()
         });
@@ -927,8 +977,8 @@ impl Controller {
         app.set_has_selection(self.selected.is_some());
         let Some(entry) = &self.selected else {
             app.set_selected_id("".into());
-            app.set_detail_title("Preview".into());
-            app.set_detail_note("Select a file or folder to preview it.".into());
+            app.set_detail_title(tr!("Preview").into());
+            app.set_detail_note(tr!("Select a file or folder to preview it.").into());
             app.set_preview_art(false);
             app.set_cover(Image::default());
             app.set_can_open(false);
@@ -939,7 +989,7 @@ impl Controller {
         app.set_selection_starred(entry.starred);
         app.set_is_pinned(self.library.pins.iter().any(|item| item.id == entry.id));
         app.set_detail_modified(entry.modified_label().into());
-        let mut detail = entry.kind.label().to_owned();
+        let mut detail = entry.kind.display_label().to_owned();
         if !entry.size.is_empty() {
             detail = format!("{detail} · {}", entry.size);
         }
@@ -954,28 +1004,28 @@ impl Controller {
             detail.push_str(&format!("  ·  {}p", entry.height));
         }
         if entry.kind == Kind::Folder {
-            detail.push_str("\nDouble-click or press Enter to open.");
+            detail.push_str(tr!("\nDouble-click or press Enter to open."));
         }
         if picture.is_none()
             && !entry.id.is_empty()
             && matches!(entry.kind, Kind::Video | Kind::Folder | Kind::Image)
         {
             if self.unavailable.contains_key(&self.job(entry).key()) {
-                detail.push_str("\nNo thumbnail is available for this item.");
+                detail.push_str(tr!("\nNo thumbnail is available for this item."));
             } else {
-                detail.push_str("\nFetching preview…");
+                detail.push_str(tr!("\nFetching preview…"));
             }
         }
         app.set_selected_id(entry.id.as_str().into());
-        app.set_detail_title(entry.name.as_str().into());
+        app.set_detail_title(entry.display_name().into());
         app.set_detail_note(detail.into());
         app.set_preview_art(picture.is_some());
         app.set_cover(picture.unwrap_or_default());
         app.set_selection_action(
             if entry.kind == Kind::Image {
-                "View image"
+                tr!("View image")
             } else {
-                "Play"
+                tr!("Play")
             }
             .into(),
         );
@@ -1111,7 +1161,7 @@ impl Controller {
                         self.reveal = None;
                         self.notice(
                             app,
-                            "The item moved or was removed. Refresh the local index.".into(),
+                            tr!("The item moved or was removed. Refresh the local index.").into(),
                         );
                     }
                 }
@@ -1132,7 +1182,7 @@ impl Controller {
             Event::Update(message) => self.handle_update(app, message),
             Event::BrowserError => self.notice(
                 app,
-                "Could not open the browser. Check your default browser settings.".into(),
+                tr!("Could not open the browser. Check your default browser settings.").into(),
             ),
             Event::Auth(result) => {
                 self.busy = false;
@@ -1146,7 +1196,7 @@ impl Controller {
                 self.update_nav(app);
                 match result {
                     Ok(Some(_)) => self.load(app, Location::default(), false),
-                    Ok(None) => app.set_status("Sign in to connect your PikPak drive.".into()),
+                    Ok(None) => app.set_status(tr!("Sign in to connect your PikPak drive.").into()),
                     Err(error) => app.set_status(error.to_string().into()),
                 }
             }
@@ -1294,7 +1344,7 @@ impl Controller {
 
     fn hide_to_tray(&mut self, app: &Workspace) {
         if !self.desktop.hide(app.window()) {
-            self.notice(app, "System tray unavailable. The window will stay open. Ubuntu needs an AppIndicator tray host.".into());
+            self.notice(app, tr!("System tray unavailable. The window will stay open. Ubuntu needs an AppIndicator tray host.").into());
         }
     }
 
@@ -1383,9 +1433,12 @@ impl Controller {
                     self.show_tools(app, Tool::Cloud);
                     let tools = app.global::<Tools>();
                     tools.set_value(link.into());
-                    tools.set_note("Opened from a magnet link. Confirm the destination to start the cloud download.".into());
+                    tools.set_note(tr!("Opened from a magnet link. Confirm the destination to start the cloud download.").into());
                 }
-                Err(_) => self.notice(app, "Invalid magnet link. No download was started.".into()),
+                Err(_) => self.notice(
+                    app,
+                    tr!("Invalid magnet link. No download was started.").into(),
+                ),
             }
         }
         if self.account.is_some()
@@ -1482,6 +1535,7 @@ pub fn run(
     let app = Workspace::new()?;
     slint::set_xdg_app_id("io.github.PikPakMedia.Rust")?;
     let state = Rc::new(RefCell::new(Controller::new(profile, cache)?));
+    state.borrow().settings.language.select()?;
     if let Some(argument) = launch.filter(|arg| *arg != "--update-failed") {
         state.borrow_mut().incoming_link(argument);
     }
@@ -1551,6 +1605,9 @@ pub fn run(
     }
 
     clipboard::bind(&app, &state);
+    bind!(app, on_choose_language, |state, app, index| {
+        state.choose_language(&app, Language::from_index(index));
+    });
     bind!(app, on_check_cli, |state, app, browse| {
         state.check_cli(&app, browse);
     });
@@ -1724,7 +1781,7 @@ pub fn run(
             && state.account.is_some()
             && let Err(error) = state.open_window(&app, entry, owner.clone())
         {
-            state.notice(&app, format!("Could not open the file window. {error}"));
+            state.notice(&app, tr!("Could not open the file window. {}", error));
         }
     });
     bind!(app, on_hide_to_tray, |state, app| {
@@ -1830,7 +1887,7 @@ pub fn run(
     if launch == Some("--update-failed") {
         state.borrow().notice(
             &app,
-            "The update failed. Your previous version has been restored.".into(),
+            tr!("The update failed. Your previous version has been restored.").into(),
         );
     }
     state.borrow_mut().authenticate(&app, false);
@@ -1960,6 +2017,7 @@ mod tests {
     #[test]
     fn old_preferences_keep_the_default_and_mute_preserves_the_last_level() {
         let mut settings: BrowseSettings = serde_json::from_str(r#"{"list":true}"#).unwrap();
+        assert_eq!(settings.language, Language::English);
         assert_eq!(settings.volume.level, 0.8);
         settings.volume.set(0.42);
         settings.volume.set(0.0);
@@ -1968,6 +2026,31 @@ mod tests {
         assert_eq!(restored.volume.level, 0.0);
         assert_eq!(restored.volume.unmuted, 0.42);
         assert!(restored.list);
+    }
+
+    #[test]
+    fn language_choice_survives_a_restart_without_resetting_other_settings() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("view.json");
+        for (index, code) in ["en", "zh-Hant", "zh-Hans"].into_iter().enumerate() {
+            let language = Language::from_index(index as i32);
+            let settings = BrowseSettings {
+                language,
+                list: true,
+                left_width: 286,
+                ..Default::default()
+            };
+            settings.save(&path).unwrap();
+            let restored = BrowseSettings::read(&path);
+            assert_eq!(restored.language, language);
+            assert_eq!(serde_json::to_value(restored.language).unwrap(), code);
+            assert!(restored.list);
+            assert_eq!(restored.left_width, 286);
+        }
+        let unknown: BrowseSettings =
+            serde_json::from_str(r#"{"language":"fr","list":true}"#).unwrap();
+        assert_eq!(unknown.language, Language::English);
+        assert!(unknown.list);
     }
 
     #[test]

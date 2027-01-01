@@ -73,7 +73,7 @@ pub fn validate_filename(name: &str) -> Result<()> {
         !device
             && !name.contains([':', '<', '>', '"', '|', '?', '*'])
             && !name.ends_with([' ', '.']),
-        "Choose a valid Windows filename."
+        tr!("Choose a valid Windows filename.")
     );
     Ok(())
 }
@@ -99,10 +99,11 @@ impl Destination {
         };
         ensure!(
             absolute.is_absolute() && !absolute.components().any(|c| c == Component::ParentDir),
-            "Choose an absolute folder without parent-directory components."
+            tr!("Choose an absolute folder without parent-directory components.")
         );
-        Self::open_checked(&absolute)
-            .context("Choose an existing download folder without symbolic links")
+        Self::open_checked(&absolute).context(tr!(
+            "Choose an existing download folder without symbolic links"
+        ))
     }
 
     #[cfg(unix)]
@@ -161,7 +162,7 @@ impl Destination {
             let meta = handle.metadata()?;
             ensure!(
                 meta.is_dir() && !is_link(&meta),
-                "Select a regular directory."
+                tr!("Select a regular directory.")
             );
             handles.push(handle);
         }

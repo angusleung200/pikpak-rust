@@ -23,15 +23,19 @@ export component BrowserItem inherits Rectangle {
     pure callback file-transfer() -> data-transfer;
     pure callback can-drop-files(data-transfer) -> bool;
     callback drop-files(data-transfer, bool);
+    // Keep the model's kind stable for navigation, icons and context menus.
+    private property <string> type-label: is-folder ? @tr("Folder") :
+        item.kind == "Video" ? @tr("Video") : item.kind == "Audio" ? @tr("Audio") :
+        item.kind == "Image" ? @tr("Image") : @tr("File");
     private property <bool> is-folder: item.kind == "Folder";
     private property <bool> playable: item.kind == "Audio" || item.kind == "Video";
-    private property <string> action: item.kind == "Image" ? "View" : "Play";
+    private property <string> action: item.kind == "Image" ? @tr("View") : @tr("Play");
     border-radius: root.list ? 6px : 11px;
     border-color: folder-drop.has-drag ? Theme.focus : root.selected ? (root.keyboard-focus ? Theme.focus : Theme.accent) : transparent;
     border-width: root.selected && root.keyboard-focus ? 2px : 1px;
     background: root.selected ? Theme.selected : area.has-hover ? Theme.surface : transparent;
     accessible-role: button;
-    accessible-label: root.item.title + " · " + root.item.kind;
+    accessible-label: root.item.title + " · " + root.type-label;
     accessible-enabled: available;
     accessible-action-default => { if (available) { root.pop-out(); } }
     if !root.list: VerticalLayout {
@@ -49,7 +53,7 @@ export component BrowserItem inherits Rectangle {
         HorizontalLayout {
             height: 16px; spacing: 5px;
             Text {
-                text: root.item.kind + (root.sort-date && root.item.modified != "" ? "  ·  " + root.item.modified :
+                text: root.type-label + (root.sort-date && root.item.modified != "" ? "  ·  " + root.item.modified :
                     root.item.size != "" ? "  ·  " + root.item.size : "");
                 font-size: 12px; color: root.is-folder ? Theme.folder : Theme.muted; overflow: elide; vertical-alignment: center;
             }
@@ -70,7 +74,7 @@ export component BrowserItem inherits Rectangle {
             Tooltip { text: @markdown("\{root.item.title}"); }
         }
         if root.width >= 530px: Text {
-            width: 66px; text: root.item.kind; color: Theme.muted;
+            width: 66px; text: root.type-label; color: Theme.muted;
             font-size: 13px; vertical-alignment: center;
         }
         if root.width >= 420px: Text {
@@ -146,7 +150,7 @@ component HeaderField inherits Rectangle {
     in property <bool> right;
     callback sort();
     accessible-role: button;
-    accessible-label: label + (sorted ? (descending ? ", descending" : ", ascending") : "");
+    accessible-label: label + (sorted ? (descending ? @tr(", descending") : @tr(", ascending")) : "");
     accessible-action-default => { root.sort(); }
     border-color: fs.has-focus ? Theme.focus : transparent;
     border-width: 2px; border-radius: 4px;
@@ -177,10 +181,10 @@ export component ListHead inherits Rectangle {
     callback sort-by(int);
     HorizontalLayout {
         padding-left: 8px; padding-right: 8px; spacing: 10px;
-        HeaderField { horizontal-stretch: 1; label: "Name"; sorted: root.field == 0; descending: root.descending; sort => { root.sort-by(0); } }
-        if root.width >= 530px: HeaderField { width: 66px; label: "Type"; sorted: root.field == 3; descending: root.descending; sort => { root.sort-by(3); } }
-        if root.width >= 420px: HeaderField { width: 96px; label: "Modified"; sorted: root.field == 1; descending: root.descending; sort => { root.sort-by(1); } }
-        HeaderField { width: 80px; label: "Size"; right: true; sorted: root.field == 2; descending: root.descending; sort => { root.sort-by(2); } }
+        HeaderField { horizontal-stretch: 1; label: @tr("Name"); sorted: root.field == 0; descending: root.descending; sort => { root.sort-by(0); } }
+        if root.width >= 530px: HeaderField { width: 66px; label: @tr("Type"); sorted: root.field == 3; descending: root.descending; sort => { root.sort-by(3); } }
+        if root.width >= 420px: HeaderField { width: 96px; label: @tr("Modified"); sorted: root.field == 1; descending: root.descending; sort => { root.sort-by(1); } }
+        HeaderField { width: 80px; label: @tr("Size"); right: true; sorted: root.field == 2; descending: root.descending; sort => { root.sort-by(2); } }
     }
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.edge; }
 }
@@ -240,7 +244,7 @@ export component Branch inherits Rectangle {
         x: root.indent; width: root.node.expandable ? 29px : 0px;
         mouse-cursor: pointer; enabled: root.available && root.node.expandable;
         accessible-role: button;
-        accessible-label: (root.node.open ? "Collapse " : "Expand ") + root.node.title;
+        accessible-label: root.node.open ? @tr("Collapse {}", root.node.title) : @tr("Expand {}", root.node.title);
         accessible-action-default => { if (self.enabled) { root.expand(); } }
         clicked => { root.expand(); }
     }

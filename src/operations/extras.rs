@@ -47,10 +47,10 @@ impl Batch {
     }
 
     pub fn summary(&self) -> String {
-        let mut s = format!("{} unique", self.links.len());
+        let mut s = tr!("{} unique", self.links.len());
         for (list, label) in [
-            (&self.invalid, "Invalid"),
-            (&self.duplicates, "Duplicates skipped"),
+            (&self.invalid, tr!("Invalid")),
+            (&self.duplicates, tr!("Duplicates skipped")),
         ] {
             if !list.is_empty() {
                 let lines = list
@@ -59,8 +59,10 @@ impl Batch {
                     .map(usize::to_string)
                     .collect::<Vec<_>>()
                     .join(", ");
-                s += &format!(
-                    "  ·  {label} (line {lines}{})",
+                s += &tr!(
+                    "  ·  {} (line {}{})",
+                    label,
+                    lines,
                     if list.len() > 5 { "…" } else { "" }
                 );
             }
@@ -172,7 +174,7 @@ impl Cloud {
         identifier(id)?;
         let v: Value = self.json(vec!["task".into(), "get".into(), "--".into(), id.into()])?;
         let result = Task::from_json(id, &v);
-        ensure!(!result.status.is_empty(), "Task status unavailable.");
+        ensure!(!result.status.is_empty(), tr!("Task status unavailable."));
         Ok(result)
     }
 
@@ -186,7 +188,7 @@ impl Cloud {
         let id = share_id(link)?;
         ensure!(
             !password.chars().any(char::is_control),
-            "Check the share passcode."
+            tr!("Check the share passcode.")
         );
         let mut args = vec![
             "share".into(),
@@ -205,7 +207,7 @@ impl Cloud {
         let mut rows = Vec::new();
         for file in data["file_list"]
             .as_array()
-            .context("PikPak did not return a shared file list.")?
+            .context(tr!("PikPak did not return a shared file list."))?
         {
             let id = text(&file["id"]);
             if id.is_empty() || id.contains(',') {
@@ -242,11 +244,11 @@ impl Cloud {
                 && ids
                     .iter()
                     .all(|x| identifier(x).is_ok() && !x.contains(',')),
-            "Select shared items first."
+            tr!("Select shared items first.")
         );
         ensure!(
             !password.chars().any(char::is_control),
-            "Check the share passcode."
+            tr!("Check the share passcode.")
         );
         let args = vec![
             "share".into(),
@@ -258,7 +260,7 @@ impl Cloud {
             id,
         ];
         self.execute(&args, Duration::from_secs(120), true)?;
-        Ok(format!("Requested saving {} selected items.", ids.len()))
+        Ok(tr!("Requested saving {} selected items.", ids.len()))
     }
 
     pub fn restore_history(&self, cursor: &str) -> Result<Records> {
@@ -269,7 +271,7 @@ impl Cloud {
         let data: Value = self.json(args)?;
         let rows = data["records"]
             .as_array()
-            .context("Restore history unavailable.")?
+            .context(tr!("Restore history unavailable."))?
             .iter()
             .map(|r| Record {
                 id: text(&r["id"]),

@@ -13,15 +13,15 @@ pub fn read(path: &Path) -> Result<String> {
                 .extension()
                 .and_then(|s| s.to_str())
                 .is_some_and(|s| s.eq_ignore_ascii_case("torrent")),
-        "Choose a .torrent file."
+        tr!("Choose a .torrent file.")
     );
     let mut bytes = Vec::new();
     File::open(path)?.take(LIMIT + 1).read_to_end(&mut bytes)?;
     ensure!(
         bytes.len() as u64 <= LIMIT,
-        "Torrent metadata exceeds 16 MiB."
+        tr!("Torrent metadata exceeds 16 MiB.")
     );
-    magnet(&bytes).context("Cannot read this torrent. Check the file format.")
+    magnet(&bytes).context(tr!("Cannot read this torrent. Check the file format."))
 }
 
 fn magnet(bytes: &[u8]) -> Result<String> {

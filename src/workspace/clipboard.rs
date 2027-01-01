@@ -105,10 +105,10 @@ impl Controller {
         if let Some(saved) = self.saved_selection(cut) {
             self.notice(
                 app,
-                format!(
+                tr!(
                     "{} item(s) ready to {}. Open a folder and press Ctrl+V to review.",
                     saved.entries.len(),
-                    if cut { "move" } else { "copy" }
+                    if cut { tr!("move") } else { tr!("copy") }
                 ),
             );
             self.clipboard.saved = Some(saved);
@@ -123,7 +123,7 @@ impl Controller {
             return;
         };
         if !self.location.query.is_empty() || self.location.filters.active() {
-            self.notice(app, "Open a destination folder before pasting.".into());
+            self.notice(app, tr!("Open a destination folder before pasting.").into());
             return;
         }
         self.review_saved(app, saved, &self.location.folder.clone());
@@ -174,13 +174,13 @@ impl Controller {
         if !self.can_transfer_to(&saved, folder) {
             self.notice(
                 app,
-                "Choose a folder outside the selection. Browse its path first when moving folders."
+                tr!("Choose a folder outside the selection. Browse its path first when moving folders.")
                     .into(),
             );
             return;
         }
         if saved.cut && saved.source.0.query.is_empty() && saved.source.0.folder == folder {
-            self.notice(app, "These items are already in this folder.".into());
+            self.notice(app, tr!("These items are already in this folder.").into());
             return;
         }
         let Some(target) = self.lookup(folder) else {
@@ -224,7 +224,7 @@ impl Controller {
         saved.cut = !copy;
         self.switch_tab(app, index as usize);
         if !self.location.query.is_empty() || self.location.filters.active() {
-            self.notice(app, "Choose a folder tab as the destination.".into());
+            self.notice(app, tr!("Choose a folder tab as the destination.").into());
             return;
         }
         self.review_saved(app, saved, &self.location.folder.clone());

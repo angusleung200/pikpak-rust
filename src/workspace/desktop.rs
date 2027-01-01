@@ -271,6 +271,7 @@ fn save(path: &std::path::Path, settings: &Settings) {
 mod linux {
     use super::*;
     use gio::glib::{self, variant::ToVariant};
+    use std::{cell::Cell, rc::Rc};
     const WATCHER: &str = "org.kde.StatusNotifierWatcher";
     const WATCHER_PATH: &str = "/StatusNotifierWatcher";
     const ITEM: &str = "/StatusNotifierItem";
@@ -288,6 +289,7 @@ mod linux {
       <method name="Scroll"><arg type="i" direction="in"/><arg type="s" direction="in"/></method>
     </interface>
     <interface name="com.canonical.dbusmenu">
+      <signal name="LayoutUpdated"><arg type="u"/><arg type="i"/></signal>
       <property name="Version" type="u" access="read"/><property name="TextDirection" type="s" access="read"/>
       <property name="Status" type="s" access="read"/><property name="IconThemePath" type="as" access="read"/>
       <method name="GetLayout"><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="as" direction="in"/><arg type="u" direction="out"/><arg type="(ia{sv}av)" direction="out"/></method>
@@ -304,9 +306,9 @@ mod linux {
             return BTreeMap::from([("children-display".into(), "submenu".to_variant())]);
         }
         let label = match id {
-            1 => "Show PikPak Rust",
-            2 => "Hide to tray",
-            3 => "Quit",
+            1 => tr!("Show PikPak Rust"),
+            2 => tr!("Hide to tray"),
+            3 => tr!("Quit"),
             _ => "",
         };
         BTreeMap::from([
@@ -337,7 +339,10 @@ mod linux {
         };
         let _ = output.send(Update::Tray(action));
     }
-    fn connect(output: mpsc::Sender<Update>) -> Result<gio::DBusConnection, glib::Error> {
+    fn connect(
+        output: mpsc::Sender<Update>,
+        revision: Rc<Cell<u32>>,
+    ) -> Result<gio::DBusConnection, glib::Error> {
         let address =
             gio::dbus_address_get_for_bus_sync(gio::BusType::Session, gio::Cancellable::NONE)?;
         let connection = gio::DBusConnection::for_address_sync(
@@ -402,7 +407,7 @@ mod linux {
             .method_call(move |_, _, _, _, method, params, invocation| {
                 let reply = match method {
                     "GetLayout" => glib::Variant::tuple_from_iter([
-                        1u32.to_variant(),
+                        revision.get().to_variant(),
                         layout(params.child_get(0)),
                     ]),
                     "GetGroupProperties" => {
@@ -481,12 +486,29 @@ mod linux {
     ) {
         let context = glib::MainContext::new();
         let _ = context.with_thread_default(|| {
-            let connection = connect(output.clone()).ok();
+            let revision = Rc::new(Cell::new(1));
+            let mut language = crate::i18n::Language::current();
+            let connection = connect(output.clone(), revision.clone()).ok();
             let mut owner = None;
             let mut checked = Instant::now() - Duration::from_secs(5);
             loop {
                 while context.pending() {
                     context.iteration(false);
+                }
+                // Tray hosts cache menu labels until the layout revision changes.
+                let current = crate::i18n::Language::current();
+                if current != language
+                    && let Some(bus) = &connection
+                {
+                    language = current;
+                    revision.set(revision.get().wrapping_add(1));
+                    let _ = bus.emit_signal(
+                        None,
+                        MENU,
+                        "com.canonical.dbusmenu",
+                        "LayoutUpdated",
+                        Some(&(revision.get(), 0i32).to_variant()),
+                    );
                 }
                 if checked.elapsed() >= Duration::from_secs(1) {
                     let current = connection.as_ref().and_then(host);

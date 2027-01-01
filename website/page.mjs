@@ -82,6 +82,12 @@ export function render({ tag, packages, notes, sums }, language) {
         `${requirement} 選擇 <strong>Sign in with PikPak</strong>，再授予帳戶讀取權限。無須安裝官方桌面程式。修改檔案和雲端下載需要額外授權。`,
         `${requirement} 选择 <strong>Sign in with PikPak</strong>，然后授予账号读取权限。无需安装官方桌面客户端。修改文件和云端下载需要额外授权。`
       )],
+    [t('How do I change the app language?', '如何切換程式語言？', '如何切换应用语言？'),
+      t(
+        'From v0.17.0, choose <strong>English</strong>, <strong>繁體中文</strong> or <strong>简体中文</strong> under <strong>Language</strong> on the sign-in screen. After signing in, open <strong>About</strong> using the ⓘ button. The app remembers your choice.',
+        '由 v0.17.0 起，可在登入畫面右上角的 <strong>Language</strong> 選擇 <strong>English</strong>、<strong>繁體中文</strong> 或 <strong>简体中文</strong>。登入後，按頂部的 ⓘ 開啟「關於」即可切換。程式會記住你的選擇。',
+        '从 v0.17.0 起，可在登录界面右上角的 <strong>Language</strong> 选择 <strong>English</strong>、<strong>繁體中文</strong> 或 <strong>简体中文</strong>。登录后，点击顶部的 ⓘ 打开“关于”即可切换。应用会记住你的选择。'
+      )],
     [t('How do I check for an update?', '如何檢查更新？', '如何检查更新？'),
       t(
         'Open <strong>About</strong> and choose <strong>Check for updates</strong>. From v0.16.0, <strong>Update &amp; restart</strong> downloads, verifies and installs the new version, then reopens the app. Your system may ask for approval. On older versions, finish installation manually once.',

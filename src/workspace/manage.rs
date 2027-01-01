@@ -52,32 +52,32 @@ impl Tool {
 
     fn labels(self) -> (&'static str, &'static str) {
         match self {
-            Self::TaskDetail => ("Download details", ""),
-            Self::Watched => ("Continue watching", ""),
-            Self::SharedFiles => ("Choose shared files", "Save selected"),
-            Self::Restored => ("Saved share history", ""),
+            Self::TaskDetail => (tr!("Download details"), ""),
+            Self::Watched => (tr!("Continue watching"), ""),
+            Self::SharedFiles => (tr!("Choose shared files"), tr!("Save selected")),
+            Self::Restored => (tr!("Saved share history"), ""),
             Self::Closed => ("", ""),
-            Self::Files => ("File actions", ""),
-            Self::Cloud => ("Cloud download", "Add download"),
-            Self::NewFolder => ("New folder", "Create folder"),
-            Self::Rename => ("Rename", "Rename"),
-            Self::MoveItems => ("Move to folder", "Move here"),
-            Self::CopyItems => ("Copy to folder", "Copy here"),
-            Self::Star => ("Change star", "Confirm"),
-            Self::Remove => ("Move to recycle bin?", "Move to recycle bin"),
-            Self::Upload => ("Upload to PikPak", "Queue upload"),
-            Self::Download => ("Download to computer", "Queue download"),
-            Self::Share => ("Create share link", "Create link"),
-            Self::SaveShare => ("Save a shared link", "Save all"),
-            Self::CancelTask => ("Remove cloud download?", "Remove task"),
-            Self::Revoke => ("Revoke share link?", "Revoke link"),
-            Self::Restore => ("Restore from recycle bin?", "Restore"),
-            Self::Account => ("Account", ""),
-            Self::Tasks => ("Cloud downloads", ""),
-            Self::Shares => ("My shares", ""),
-            Self::Trash => ("Recycle bin", ""),
-            Self::Result => ("Done", ""),
-            Self::Destination => ("Choose a folder", "Use this folder"),
+            Self::Files => (tr!("File actions"), ""),
+            Self::Cloud => (tr!("Cloud download"), tr!("Add download")),
+            Self::NewFolder => (tr!("New folder"), tr!("Create folder")),
+            Self::Rename => (tr!("Rename"), tr!("Rename")),
+            Self::MoveItems => (tr!("Move to folder"), tr!("Move here")),
+            Self::CopyItems => (tr!("Copy to folder"), tr!("Copy here")),
+            Self::Star => (tr!("Change star"), tr!("Confirm")),
+            Self::Remove => (tr!("Move to recycle bin?"), tr!("Move to recycle bin")),
+            Self::Upload => (tr!("Upload to PikPak"), tr!("Queue upload")),
+            Self::Download => (tr!("Download to computer"), tr!("Queue download")),
+            Self::Share => (tr!("Create share link"), tr!("Create link")),
+            Self::SaveShare => (tr!("Save a shared link"), tr!("Save all")),
+            Self::CancelTask => (tr!("Remove cloud download?"), tr!("Remove task")),
+            Self::Revoke => (tr!("Revoke share link?"), tr!("Revoke link")),
+            Self::Restore => (tr!("Restore from recycle bin?"), tr!("Restore")),
+            Self::Account => (tr!("Account"), ""),
+            Self::Tasks => (tr!("Cloud downloads"), ""),
+            Self::Shares => (tr!("My shares"), ""),
+            Self::Trash => (tr!("Recycle bin"), ""),
+            Self::Result => (tr!("Done"), ""),
+            Self::Destination => (tr!("Choose a folder"), tr!("Use this folder")),
         }
     }
 }
@@ -91,8 +91,8 @@ fn subject(items: &[Entry]) -> String {
     match items {
         [] => String::new(),
         [item] => item.name.clone(),
-        [first, second] => format!("{} and {}", first.name, second.name),
-        [first, ..] => format!("{} items, including {}", items.len(), first.name),
+        [first, second] => tr!("{} and {}", first.name, second.name),
+        [first, ..] => tr!("{} items, including {}", items.len(), first.name),
     }
 }
 
@@ -100,7 +100,7 @@ fn transfer_path(value: &str) -> Result<PathBuf> {
     let path = PathBuf::from(value);
     ensure!(
         path.is_absolute(),
-        "Choose a local file or folder, or enter its full path."
+        tr!("Choose a local file or folder, or enter its full path.")
     );
     Ok(path)
 }
@@ -134,29 +134,37 @@ impl Manager {
         ui.set_action(submit.into());
         ui.set_page(page);
         let description = match page {
-            Tool::Remove => "You can restore these items from the recycle bin before they expire.",
-            Tool::CancelTask => {
-                "This removes the task from PikPak and stops any remaining transfer. Files already saved stay in your drive."
+            Tool::Remove => {
+                tr!("You can restore these items from the recycle bin before they expire.")
             }
-            Tool::Revoke => "Anyone with this link will lose access.",
-            Tool::Restore => "PikPak will restore this item to its original folder.",
+            Tool::CancelTask => {
+                tr!(
+                    "This removes the task from PikPak and stops any remaining transfer. Files already saved stay in your drive."
+                )
+            }
+            Tool::Revoke => tr!("Anyone with this link will lose access."),
+            Tool::Restore => tr!("PikPak will restore this item to its original folder."),
             Tool::Upload => {
-                "Choose a file or a folder. All files inside the chosen folder will be uploaded."
+                tr!(
+                    "Choose a file or a folder. All files inside the chosen folder will be uploaded."
+                )
             }
             Tool::Cloud => {
-                "PikPak saves the files in your cloud drive. Track progress in Downloads."
+                tr!("PikPak saves the files in your cloud drive. Track progress in Downloads.")
             }
-            Tool::Download => "Choose a destination folder. Existing files are kept.",
-            Tool::Star if ui.get_starred() => "Remove this item from your starred files?",
-            Tool::Star => "Star this item in PikPak?",
-            Tool::SaveShare => "Choose files to preview the contents, or save the entire share.",
+            Tool::Download => tr!("Choose a destination folder. Existing files are kept."),
+            Tool::Star if ui.get_starred() => tr!("Remove this item from your starred files?"),
+            Tool::Star => tr!("Star this item in PikPak?"),
+            Tool::SaveShare => {
+                tr!("Choose files to preview the contents, or save the entire share.")
+            }
             Tool::Files if self.entries.len() > 1 => {
-                "Rename, move, copy, download, share or recycle these items together."
+                tr!("Rename, move, copy, download, share or recycle these items together.")
             }
             Tool::Files => {
-                "Use Ctrl+click to select multiple items, or Shift+click to select a range."
+                tr!("Use Ctrl+click to select multiple items, or Shift+click to select a range.")
             }
-            Tool::Account => "Loading account details…",
+            Tool::Account => tr!("Loading account details…"),
             _ => "",
         };
         ui.set_note(description.into());
@@ -180,7 +188,7 @@ impl Manager {
         if page == Tool::Destination {
             self.show_path(ui);
         } else if let Some(target) = &self.target {
-            ui.set_save_to(target.name.as_str().into());
+            ui.set_save_to(target.display_name().into());
         }
     }
 
@@ -188,7 +196,7 @@ impl Manager {
         let path = self
             .picking
             .iter()
-            .map(|item| item.name.as_str())
+            .map(Entry::display_name)
             .collect::<Vec<_>>()
             .join("  /  ");
         ui.set_save_to(path.into());
@@ -199,14 +207,14 @@ impl Manager {
         let entries = &self.entries;
         let ids = || entries.iter().map(|item| item.id.clone()).collect();
         let single = || -> Result<&Entry> {
-            ensure!(entries.len() == 1, "Select one item.");
+            ensure!(entries.len() == 1, tr!("Select one item."));
             Ok(&entries[0])
         };
         let record = || {
             self.record
                 .as_ref()
                 .map(|row| row.id.to_string())
-                .ok_or_else(|| anyhow::anyhow!("Select an item first."))
+                .ok_or_else(|| anyhow::anyhow!(tr!("Select an item first.")))
         };
         let parent = self
             .target
@@ -221,7 +229,7 @@ impl Manager {
             },
             Tool::Rename => {
                 let item = single()?;
-                ensure!(item.name != value, "Enter a different name.");
+                ensure!(item.name != value, tr!("Enter a different name."));
                 Action::Rename {
                     id: item.id.clone(),
                     name: value,
@@ -267,7 +275,7 @@ impl Manager {
             }
             Tool::Restore => Action::Restore(vec![record()?]),
             Tool::Revoke => Action::RevokeShare(record()?),
-            _ => bail!("Choose a file action."),
+            _ => bail!(tr!("Choose a file action.")),
         })
     }
 }
@@ -630,12 +638,12 @@ impl Controller {
         );
         ui.set_subject(title.into());
         if restoring {
-            ui.set_title(format!("Restore {count} items?").into());
-            ui.set_action(format!("Restore {count} items").into());
-            ui.set_note("PikPak will restore these items to their original folders.".into());
+            ui.set_title(tr!("Restore {} items?", count).into());
+            ui.set_action(tr!("Restore {} items", count).into());
+            ui.set_note(tr!("PikPak will restore these items to their original folders.").into());
         } else {
-            ui.set_title(format!("Remove {count} cloud downloads?").into());
-            ui.set_action(format!("Remove {count} tasks").into());
+            ui.set_title(tr!("Remove {} cloud downloads?", count).into());
+            ui.set_action(tr!("Remove {} tasks", count).into());
         }
     }
 
@@ -711,7 +719,7 @@ impl Controller {
             .iter()
             .any(|p| !p.is_absolute() || p.to_str().is_none())
         {
-            ui.set_error("Choose absolute paths with UTF-8 names.".into());
+            ui.set_error(tr!("Choose absolute paths with UTF-8 names.").into());
             return;
         }
         ui.set_error("".into());
@@ -720,7 +728,7 @@ impl Controller {
         if paths.len() == 1 {
             ui.set_value(paths[0].to_string_lossy().as_ref().into());
         } else {
-            ui.set_value(format!("{} local items", paths.len()).into());
+            ui.set_value(tr!("{} local items", paths.len()).into());
             ui.set_upload_paths(model(
                 paths
                     .iter()
@@ -756,7 +764,8 @@ impl Controller {
         }
         if self.transfers.running() {
             ui.set_error(
-                "Wait for the active transfer or cancel it before changing authorization.".into(),
+                tr!("Wait for the active transfer or cancel it before changing authorization.")
+                    .into(),
             );
             return;
         }
@@ -815,7 +824,7 @@ impl Controller {
         }
         if page == Tool::Download {
             if self.manager.entries.is_empty() {
-                ui.set_error("Select files to download.".into());
+                ui.set_error(tr!("Select files to download.").into());
                 return;
             }
             let directory = match transfer_path(&ui.get_value()) {
@@ -861,7 +870,7 @@ impl Controller {
                 .any(|folder| ids.contains(&folder.id))
                 || ids.contains(parent)
             {
-                ui.set_error("Choose a destination outside the selected folders.".into());
+                ui.set_error(tr!("Choose a destination outside the selected folders.").into());
                 return;
             }
             let (source_location, source_gallery) = self
@@ -880,7 +889,8 @@ impl Controller {
                     .all(|item| source_gallery.entries.contains(item))
             {
                 ui.set_error(
-                    "These items are already in this folder. Choose another destination.".into(),
+                    tr!("These items are already in this folder. Choose another destination.")
+                        .into(),
                 );
                 return;
             }
@@ -950,7 +960,7 @@ impl Controller {
             Tool::Share => {
                 self.manager.previous.clear();
                 self.enter_tool(app, Tool::Result);
-                ui.set_title("Share link".into());
+                ui.set_title(tr!("Share link").into());
                 ui.set_note(message.into());
             }
             _ => {
@@ -1106,7 +1116,7 @@ impl Controller {
                             self.refresh_tools(app, false);
                         }
                         ui.set_note(
-                            "Authorization completed. You can now submit your request.".into(),
+                            tr!("Authorization completed. You can now submit your request.").into(),
                         );
                     }
                     Ok(account) => {
@@ -1152,11 +1162,11 @@ impl Controller {
                 for record in records.rows {
                     running |= record.running;
                     let action = match page {
-                        Tool::SharedFiles if record.detail == "Folder" => "Open",
-                        Tool::Tasks if record.running => "Cancel",
-                        Tool::Tasks => "Remove",
-                        Tool::Shares => "Revoke",
-                        Tool::Trash => "Restore",
+                        Tool::SharedFiles if record.detail == "Folder" => tr!("Open"),
+                        Tool::Tasks if record.running => tr!("Cancel"),
+                        Tool::Tasks => tr!("Remove"),
+                        Tool::Shares => tr!("Revoke"),
+                        Tool::Trash => tr!("Restore"),
                         _ => "",
                     };
                     let row = ToolRow {
@@ -1167,7 +1177,11 @@ impl Controller {
                         },
                         id: record.id.into(),
                         title: record.title.into(),
-                        detail: record.detail.into(),
+                        detail: if page == Tool::SharedFiles && record.detail == "Folder" {
+                            tr!("Folder").into()
+                        } else {
+                            record.detail.into()
+                        },
                         progress: record.progress.unwrap_or(-1.0),
                         action: action.into(),
                     };
@@ -1240,7 +1254,7 @@ impl Controller {
                         title: folder.name.as_str().into(),
                         detail: SharedString::new(),
                         progress: -1.0,
-                        action: "Open".into(),
+                        action: tr!("Open").into(),
                         checked: false,
                     })
                     .collect();

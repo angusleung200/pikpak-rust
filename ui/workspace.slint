@@ -16,6 +16,23 @@ export { Tools, Tool, ToolRow, BatchSummary }
 
 export struct Category { label: string, count: int }
 
+component LanguagePicker inherits HorizontalLayout {
+    in-out property <int> index;
+    callback choose(int);
+    width: 224px;
+    alignment: end;
+    spacing: 10px;
+    height: 34px;
+    Text { text: @tr("Language"); color: Theme.muted; vertical-alignment: center; }
+    ComboBox {
+        width: 132px;
+        accessible-label: @tr("Language");
+        model: ["English", "繁體中文", "简体中文"];
+        current-index <=> root.index;
+        selected => { root.choose(self.current-index); }
+    }
+}
+
 export component Workspace inherits Window {
     title: "PikPak Rust";
     icon: @image-url("../assets/pikpak.png");
@@ -37,6 +54,8 @@ export component Workspace inherits Window {
     callback check-cli(bool);
     callback get-cli();
     in property <string> app-version;
+    in-out property <int> language-index;
+    callback choose-language(int);
     in property <string> update-status;
     in property <string> available-version;
     in property <bool> checking-updates;
@@ -83,7 +102,7 @@ export component Workspace inherits Window {
     in property <bool> has-selection;
     in property <bool> selection-starred;
     in property <bool> can-open;
-    in property <string> title-text: "My Drive";
+    in property <string> title-text: @tr("My Drive");
     in property <string> selected-id;
     in property <int> selected-index: -1;
     in property <string> nav-selected;
@@ -93,7 +112,7 @@ export component Workspace inherits Window {
     in property <string> detail-modified;
     in property <string> selection-action;
     in property <string> playing-id;
-    in property <string> status: "Connecting to PikPak…";
+    in property <string> status: @tr("Connecting to PikPak…");
     in-out property <string> notice;
     in property <string> notice-action;
     callback open-notice();
@@ -229,39 +248,39 @@ export component Workspace inherits Window {
         x: 0; y: 0; width: 0px; height: 0px;
         Menu {
             MenuItem {
-                title: root.detail-kind == "Folder" ? "Open folder" : "Open in new window";
+                title: root.detail-kind == "Folder" ? @tr("Open folder") : @tr("Open in new window");
                 enabled: Tools.count == 1;
                 activated => { root.open-window(root.selected-id); }
             }
             MenuItem {
-                title: "Open folder in new tab";
+                title: @tr("Open folder in new tab");
                 enabled: root.detail-kind == "Folder" && Tools.count == 1;
                 activated => { root.new-tab(root.selected-id); }
             }
             MenuItem {
-                title: root.detail-kind == "Video" || root.detail-kind == "Audio" ? "Play in sidebar" : "Preview in sidebar";
+                title: root.detail-kind == "Video" || root.detail-kind == "Audio" ? @tr("Play in sidebar") : @tr("Preview in sidebar");
                 enabled: Tools.count == 1 && root.can-open;
                 activated => { root.activate-card(root.selected-id); }
             }
             MenuSeparator {}
             MenuItem {
-                title: root.is-pinned ? "Unpin folder" : "Pin folder";
+                title: root.is-pinned ? @tr("Unpin folder") : @tr("Pin folder");
                 enabled: root.detail-kind == "Folder" && Tools.count == 1;
                 activated => { root.pin(root.selected-id); }
             }
-            MenuItem { title: "Download…"; enabled: Tools.count > 0; activated => { Tools.open(Tool.download); } }
-            MenuItem { title: "Share…"; activated => { Tools.open(Tool.share); } }
+            MenuItem { title: @tr("Download…"); enabled: Tools.count > 0; activated => { Tools.open(Tool.download); } }
+            MenuItem { title: @tr("Share…"); activated => { Tools.open(Tool.share); } }
             MenuItem {
-                title: root.selection-starred ? "Remove star" : "Add star";
+                title: root.selection-starred ? @tr("Remove star") : @tr("Add star");
                 enabled: Tools.count == 1 && root.detail-kind != "Folder";
                 activated => { Tools.open(Tool.star); }
             }
             MenuSeparator {}
-            MenuItem { title: "Copy to…"; activated => { Tools.open(Tool.copy-items); } }
-            MenuItem { title: "Move to…"; activated => { Tools.open(Tool.move-items); } }
-            MenuItem { title: Tools.count > 1 ? "Batch rename…" : "Rename…"; enabled: Tools.count > 0; activated => { Tools.open(Tool.rename); } }
+            MenuItem { title: @tr("Copy to…"); activated => { Tools.open(Tool.copy-items); } }
+            MenuItem { title: @tr("Move to…"); activated => { Tools.open(Tool.move-items); } }
+            MenuItem { title: Tools.count > 1 ? @tr("Batch rename…") : @tr("Rename…"); enabled: Tools.count > 0; activated => { Tools.open(Tool.rename); } }
             MenuSeparator {}
-            MenuItem { title: "Move to recycle bin…"; activated => { Tools.open(Tool.remove); } }
+            MenuItem { title: @tr("Move to recycle bin…"); activated => { Tools.open(Tool.remove); } }
         }
     }
 
@@ -336,9 +355,9 @@ export component Workspace inherits Window {
                         spacing: 7px; padding-left: 10px; padding-right: 4px; padding-top: 3px; padding-bottom: 3px;
                         Glyph { icon: Icons.search; width: 19px; height: 19px; cross-axis-self-alignment: center; }
                         Rectangle {
-                            horizontal-stretch: 1;
+                            horizontal-stretch: 1; min-width: 0px; clip: true;
                             if root.search-text == "": Text {
-                                x: 0; width: parent.width; text: root.scope-local ? "Search this folder" : "Search all files and folders"; color: Theme.muted; vertical-alignment: center;
+                                x: 0; width: parent.width; text: root.scope-local ? @tr("Search this folder") : @tr("Search all files and folders"); color: Theme.muted; vertical-alignment: center;
                                 font-size: 14px; overflow: elide;
                             }
                             search-input := TextInput {
@@ -346,7 +365,7 @@ export component Workspace inherits Window {
                                 vertical-alignment: center; color: Theme.ink; font-size: 14px;
                                 text <=> root.search-text;
                                 enabled: !root.busy && root.connected;
-                                accessible-label: "Search My Drive";
+                                accessible-label: @tr("Search My Drive");
                                 accepted => { root.search(self.text); }
                                 key-pressed(event) => {
                                     if (event.text == Key.Escape) {
@@ -360,14 +379,14 @@ export component Workspace inherits Window {
                             }
                         }
                         Action {
-                            width: 32px; icon: Icons.sliders; hint: "Search filters"; on: root.has-filters; quiet: true; available: !root.busy;
+                            width: 32px; icon: Icons.sliders; hint: @tr("Search filters"); on: root.has-filters; quiet: true; available: !root.busy;
                             invoked => { search-panel.open(); }
                         }
                         if root.search-text == "" && !search-input.has-focus && root.width > 920px: Text {
                             text: "Ctrl+F"; font-size: 12px; color: Theme.muted; vertical-alignment: center;
                         }
                         if root.search-text != "" || root.searching: Action {
-                            icon: Icons.clear; hint: "Clear search"; quiet: true; width: 29px; available: !root.busy;
+                            icon: Icons.clear; hint: @tr("Clear search"); quiet: true; width: 29px; available: !root.busy;
                             invoked => {
                                 root.search-text = ""; root.clear-filters();
                                 if (root.searching) { root.search(""); }
@@ -375,22 +394,22 @@ export component Workspace inherits Window {
                             }
                         }
                         if root.search-text != "": Action {
-                            label: root.width > 900px ? "Search" : ""; icon: root.width <= 900px ? Icons.right : ""; hint: "Search"; width: root.width > 900px ? 68px : 30px; available: !root.busy;
+                            label: root.width > 900px ? @tr("Search") : ""; icon: root.width <= 900px ? Icons.right : ""; hint: @tr("Search"); width: root.width > 900px ? 68px : 30px; available: !root.busy;
                             invoked => { root.search(root.search-text); }
                         }
                     }
                 }
                 Rectangle { horizontal-stretch: 1; }
                 Action {
-                    width: 162px; icon: Icons.cloud; label: "Cloud download"; primary: true;
+                    width: 162px; icon: Icons.cloud; label: @tr("Cloud download"); primary: true;
                     available: !root.busy && !Tools.working;
                     invoked => { Tools.open(Tool.cloud); }
                 }
-                Action { width: 35px; quiet: true; icon: Icons.down; hint: root.tray-available ? "Hide to system tray" : "System tray unavailable"; invoked => { root.hide-to-tray(); } }
-                Action { width: 35px; quiet: true; icon: Icons.info; hint: "About PikPak Rust"; invoked => { root.about = true; dialog.focus(); } }
+                Action { width: 35px; quiet: true; icon: Icons.down; hint: root.tray-available ? @tr("Hide to system tray") : @tr("System tray unavailable"); invoked => { root.hide-to-tray(); } }
+                Action { width: 35px; quiet: true; icon: Icons.info; hint: @tr("About PikPak Rust"); invoked => { root.about = true; dialog.focus(); } }
                 Action {
                     width: root.width < 1020px ? 38px : 106px; icon: Icons.account;
-                    label: root.width < 1020px ? "" : "Account"; hint: "Account"; available: !root.busy && !Tools.working;
+                    label: root.width < 1020px ? "" : @tr("Account"); hint: @tr("Account"); available: !root.busy && !Tools.working;
                     invoked => { Tools.open(Tool.account); }
                 }
             }
@@ -402,35 +421,35 @@ export component Workspace inherits Window {
             Rectangle { x: parent.width - 1px; width: 1px; background: Theme.edge; }
             VerticalLayout {
                 x: 10px; y: 10px; width: max(1px, parent.width - 20px); height: 243px; spacing: 1px;
-                Action { height: 34px; leading: true; icon: Icons.play; label: "Continue watching"; quiet: true; available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.watched); } }
-                Action { height: 34px; leading: true; icon: Icons.star; label: "Starred files"; quiet: true; available: !root.busy; invoked => { local-library.open-view(2); } }
-                Action { height: 34px; leading: true; icon: Icons.recent; label: "Recently added"; quiet: true; available: !root.busy; invoked => { local-library.open-view(3); } }
-                Action { height: 34px; leading: true; icon: Icons.download; label: "Downloads"; quiet: true; available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.tasks); } }
-                Action { height: 34px; leading: true; icon: Icons.upload; label: Transfers.count > 0 ? "Transfers · " + Transfers.count : "Transfers";
+                Action { height: 34px; leading: true; icon: Icons.play; label: root.rail-width < 200px ? @tr("Resume") : @tr("Continue watching"); hint: @tr("Continue watching"); quiet: true; available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.watched); } }
+                Action { height: 34px; leading: true; icon: Icons.star; label: @tr("Starred files"); quiet: true; available: !root.busy; invoked => { local-library.open-view(2); } }
+                Action { height: 34px; leading: true; icon: Icons.recent; label: @tr("Recently added"); quiet: true; available: !root.busy; invoked => { local-library.open-view(3); } }
+                Action { height: 34px; leading: true; icon: Icons.download; label: @tr("Downloads"); quiet: true; available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.tasks); } }
+                Action { height: 34px; leading: true; icon: Icons.upload; label: Transfers.count > 0 ? @tr("Transfers · {}", Transfers.count) : @tr("Transfers");
                     quiet: true; on: Transfers.count > 0; invoked => { Transfers.show(); } }
-                Action { height: 34px; leading: true; icon: Icons.share; label: "My shares"; quiet: true; available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.shares); } }
-                Action { height: 34px; leading: true; icon: Icons.trash; label: "Recycle bin"; quiet: true; available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.trash); } }
+                Action { height: 34px; leading: true; icon: Icons.share; label: @tr("My shares"); quiet: true; available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.shares); } }
+                Action { height: 34px; leading: true; icon: Icons.trash; label: @tr("Recycle bin"); quiet: true; available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.trash); } }
             }
             private property <length> pins-height: root.pins.length == 0 ? 0px : min(root.pins.length * 35px, max(35px,min(116px,root.height - 515px)));
             if root.pins.length > 0: ListView {
                 x: 9px; y: 260px; width: parent.width - 18px; height: sidebar.pins-height;
-                accessible-label: "Pinned folders";
+                accessible-label: @tr("Pinned folders");
                 for pin in root.pins: HorizontalLayout {
                     height: 35px;
                     Action { label: pin.title; icon: Icons.star; leading: true; quiet: true; horizontal-stretch: 1;
                         available: !root.busy; invoked => { root.pinned-folder(pin.id); } }
-                    Action { width: 29px; icon: Icons.clear; hint: "Unpin " + pin.title; quiet: true;
+                    Action { width: 29px; icon: Icons.clear; hint: @tr("Unpin {}", pin.title); quiet: true;
                         invoked => { root.pin(pin.id); } }
                 }
             }
             Rectangle { x: 15px; y: 263px + sidebar.pins-height; height: 1px; width: max(1px, parent.width - 30px); background: Theme.edge; }
-            Text { x: 19px; y: 284px + sidebar.pins-height; height: 19px; text: "Folders"; color: Theme.muted; font-weight: 600; font-size: 13px; }
+            Text { x: 19px; y: 284px + sidebar.pins-height; height: 19px; text: @tr("Folders"); color: Theme.muted; font-weight: 600; font-size: 13px; }
             Action {
                 x: parent.width - 108px; y: 276px + sidebar.pins-height; width: 98px; height: 32px;
                 quiet: true; glyph-size: 15px; available: !root.busy;
                 icon: root.descending && root.sort-index <= 1 ? Icons.descending : Icons.ascending;
-                label: root.sort-index == 1 ? "Modified" : "Name";
-                hint: root.sort-index == 1 ? "Reverse date order" : "Sort folders and files by name";
+                label: root.sort-index == 1 ? @tr("Modified") : @tr("Name");
+                hint: root.sort-index == 1 ? @tr("Reverse date order") : @tr("Sort folders and files by name");
                 invoked => { root.sort-by(root.sort-index == 1 ? 1 : 0); }
             }
             tree-focus := FocusScope {
@@ -453,7 +472,7 @@ export component Workspace inherits Window {
                     return reject;
                 }
                 tree := ListView {
-                    width: parent.width; height: parent.height; accessible-label: "Folders";
+                    width: parent.width; height: parent.height; accessible-label: @tr("Folders");
                     for node[i] in root.folders: Branch {
                         node: node;
                         current: !root.searching && root.nav-selected == node.id;
@@ -501,11 +520,11 @@ export component Workspace inherits Window {
                 spacing: 5px;
                 Action {
                     width: 34px; quiet: true; icon: Icons.sidebar; on: root.folder-tree;
-                    hint: root.folder-tree ? "Hide folders" : "Show folders";
+                    hint: root.folder-tree ? @tr("Hide folders") : @tr("Show folders");
                     invoked => { root.folder-tree = !root.folder-tree; }
                 }
                 Action {
-                    width: 34px; quiet: true; icon: Icons.left; hint: "Back (Alt+Left or mouse Back)";
+                    width: 34px; quiet: true; icon: Icons.left; hint: @tr("Back (Alt+Left or mouse Back)");
                     available: root.can-back && !root.busy; invoked => { root.back(); }
                 }
                 for part[index] in root.path: HorizontalLayout {
@@ -519,23 +538,23 @@ export component Workspace inherits Window {
                 }
                 Rectangle { horizontal-stretch: 1; }
                 if browser.inner > 612px: Action {
-                    label: "Upload"; icon: Icons.upload; width: 93px; quiet: true;
+                    label: @tr("Upload"); icon: Icons.upload; width: 93px; quiet: true;
                     available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.upload); }
                 }
                 Action {
-                    icon: Icons.plus; hint: "New folder (Ctrl+Shift+N)"; width: 34px; quiet: true;
+                    icon: Icons.plus; hint: @tr("New folder (Ctrl+Shift+N)"); width: 34px; quiet: true;
                     available: !root.busy && !Tools.working; invoked => { Tools.open(Tool.new-folder); }
                 }
                 Action {
                     icon: Icons.more; solid: true; width: browser.inner < 560px ? 34px : 102px;
-                    label: browser.inner < 560px ? "" : Tools.count > 1 ? "Actions (" + Tools.count + ")" : "Actions";
-                    hint: "File actions and transfers"; available: !root.busy && !Tools.working;
+                    label: browser.inner < 560px ? "" : Tools.count > 1 ? @tr("Actions ({})", Tools.count) : @tr("Actions");
+                    hint: @tr("File actions and transfers"); available: !root.busy && !Tools.working;
                     invoked => { Tools.open(Tool.files); }
                 }
-                Action { width: 34px; icon: Icons.refresh; quiet: true; hint: "Refresh folder"; available: !root.busy; invoked => { root.refresh(); } }
+                Action { width: 34px; icon: Icons.refresh; quiet: true; hint: @tr("Refresh folder"); available: !root.busy; invoked => { root.refresh(); } }
                 Action {
                     width: 34px; icon: Icons.inspector; on: root.inspector-visible; quiet: true;
-                    hint: root.inspector-visible ? "Hide details" : root.showing-media ? "Show player" : "Show preview";
+                    hint: root.inspector-visible ? @tr("Hide details") : root.showing-media ? @tr("Show player") : @tr("Show preview");
                     invoked => {
                         if (root.wide) { root.show-detail = !root.show-detail; }
                         else { root.compact-detail = true; }
@@ -550,24 +569,24 @@ export component Workspace inherits Window {
                     font-weight: 700; vertical-alignment: center; overflow: elide; horizontal-stretch: 1;
                     Tooltip { text: @markdown("\{root.title-text}"); }
                 }
-                if browser.width > 600px: Text { text: "Sort by"; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
+                if browser.width > 600px: Text { text: @tr("Sort by"); color: Theme.muted; font-size: 13px; vertical-alignment: center; }
                 ComboBox {
-                    width: 114px; model: ["Name", "Modified", "Size", "Type"]; enabled: !root.busy;
-                    current-index <=> root.sort-index; accessible-label: "Sort by";
+                    width: 114px; model: [@tr("Name"), @tr("Modified"), @tr("Size"), @tr("Type")]; enabled: !root.busy;
+                    current-index <=> root.sort-index; accessible-label: @tr("Sort by");
                     selected => { root.choose-sort(self.current-index); }
                 }
                 Action {
                     width: 36px;
                     icon: root.descending ? Icons.descending : Icons.ascending; available: !root.busy;
-                    hint: root.descending ? "Descending · switch to ascending" : "Ascending · switch to descending";
+                    hint: root.descending ? @tr("Descending · switch to ascending") : @tr("Ascending · switch to descending");
                     invoked => { root.sort-by(root.sort-index); }
                 }
                 Rectangle {
                     width: 78px; background: Theme.rail; border-radius: 9px;
                     HorizontalLayout {
                         padding: 2px; spacing: 2px;
-                        Action { width: 36px; icon: Icons.grid; on: !root.list-mode; quiet: true; hint: "Grid view"; invoked => { root.set-list(false); } }
-                        Action { width: 36px; icon: Icons.list; on: root.list-mode; quiet: true; hint: "List view"; invoked => { root.set-list(true); } }
+                        Action { width: 36px; icon: Icons.grid; on: !root.list-mode; quiet: true; hint: @tr("Grid view"); invoked => { root.set-list(false); } }
+                        Action { width: 36px; icon: Icons.list; on: root.list-mode; quiet: true; hint: @tr("List view"); invoked => { root.set-list(true); } }
                     }
                 }
             }
@@ -601,7 +620,7 @@ export component Workspace inherits Window {
                 }
                 gallery := ListView {
                     width: parent.width; height: parent.height;
-                    accessible-label: "Files and folders";
+                    accessible-label: @tr("Files and folders");
                     for row in root.rows: Rectangle {
                         height: root.row-height * 1px;
                         for data[i] in row.cards: BrowserItem {
@@ -631,7 +650,7 @@ export component Workspace inherits Window {
                         Glyph { icon: root.searching ? Icons.search : Icons.folder; width: 40px; height: 40px; }
                     }
                     Text {
-                        text: root.status != "" ? root.status : root.searching ? "No matches. Try another name." : "This folder is empty";
+                        text: root.status != "" ? root.status : root.searching ? @tr("No matches. Try another name.") : @tr("This folder is empty");
                         color: Theme.muted; wrap: word-wrap; horizontal-alignment: center;
                     }
                 }
@@ -641,20 +660,20 @@ export component Workspace inherits Window {
                 Rectangle { y: 0; height: 1px; background: Theme.edge; }
                 HorizontalLayout {
                     padding-top: 6px; padding-bottom: 5px; spacing: 12px;
-                    Text { text: Tools.count > 1 ? Tools.count + " selected" : root.count-text; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+                    Text { text: Tools.count > 1 ? @tr("{} selected", Tools.count) : root.count-text; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
                     if Transfers.count > 0 || !root.folder-tree: Action {
-                        label: Transfers.count > 0 ? (Transfers.paused ? "Paused · " : "Transfers · ") + Transfers.count : "Transfers";
+                        label: Transfers.count == 0 ? @tr("Transfers") : Transfers.paused ? @tr("Paused · {}", Transfers.count) : @tr("Transfers · {}", Transfers.count);
                         quiet: true; width: 118px; invoked => { Transfers.show(); }
                     }
                     Text {
-                        text: root.fetching-more ? "Loading remaining items…" : root.entry-count == 0 ? "" : root.status;
+                        text: root.fetching-more ? @tr("Loading remaining items…") : root.entry-count == 0 ? "" : root.status;
                         color: Theme.muted; font-size: 12px; vertical-alignment: center;
                         horizontal-stretch: 1; overflow: elide;
                         Tooltip { text: @markdown("\{root.status}"); }
                     }
-                    if root.can-more: Action { label: "Load more"; available: !root.busy; invoked => { root.more(); } }
+                    if root.can-more: Action { label: @tr("Load more"); available: !root.busy; invoked => { root.more(); } }
                     if root.has-media && (!root.inspector-visible || !root.show-player): Action {
-                        width: 156px; label: Transport.picture-mode ? "View image" : "Return to player"; icon: Icons.play;
+                        width: 156px; label: Transport.picture-mode ? @tr("View image") : @tr("Return to player"); icon: Icons.play;
                         hint: Transport.player-title; invoked => { root.player-tab(true); }
                     }
                 }
@@ -668,27 +687,27 @@ export component Workspace inherits Window {
             Rectangle { x: 0px; width: 1px; background: Theme.edge; }
             if !Transport.fullscreen-player: HorizontalLayout {
                 x: 12px; y: 13px; height: 34px; width: parent.width - 24px; spacing: 4px;
-                if !root.wide: Action { width: 98px; label: "Library"; icon: Icons.left; invoked => { root.library(); } }
+                if !root.wide: Action { width: 98px; label: @tr("Library"); icon: Icons.left; invoked => { root.library(); } }
                 if !root.has-media: Text {
-                    text: root.has-selection ? "Preview" : "Overview";
+                    text: root.has-selection ? @tr("Preview") : @tr("Overview");
                     vertical-alignment: center; color: Theme.muted; font-size: 13px; font-weight: 600;
                 }
                 if root.has-media: Action {
-                    width: 88px; label: root.has-selection ? "Preview" : "Overview"; quiet: true; on: !root.showing-media;
+                    width: 88px; label: root.has-selection ? @tr("Preview") : @tr("Overview"); quiet: true; on: !root.showing-media;
                     invoked => { root.player-tab(false); }
                 }
                 if root.has-media: Action {
-                    width: 76px; label: Transport.picture-mode ? "Image" : "Player"; quiet: true; on: root.showing-media;
+                    width: 76px; label: Transport.picture-mode ? @tr("Image") : @tr("Player"); quiet: true; on: root.showing-media;
                     invoked => { root.player-tab(true); }
                 }
                 Rectangle { horizontal-stretch: 1; }
                 if root.wide && root.showing-media: Action {
                     width: 32px; icon: root.expanded-player ? Icons.right : Icons.left; quiet: true;
-                    hint: root.expanded-player ? "Reduce player" : "Widen player";
+                    hint: root.expanded-player ? @tr("Reduce player") : @tr("Widen player");
                     invoked => { root.expanded-player = !root.expanded-player; }
                 }
                 if root.wide: Action {
-                    width: 32px; icon: Icons.clear; quiet: true; hint: "Hide details";
+                    width: 32px; icon: Icons.clear; quiet: true; hint: @tr("Hide details");
                     invoked => { root.show-detail = false; }
                 }
             }
@@ -710,7 +729,7 @@ export component Workspace inherits Window {
                         Text { text: category.count; color: Theme.ink; horizontal-alignment: right; vertical-alignment: center; }
                     }
                     Rectangle { height: 1px; background: Theme.edge; }
-                    Text { text: "Select an item to preview it. Double-click or press Enter to open."; wrap: word-wrap; color: Theme.muted; font-size: 13px; }
+                    Text { text: @tr("Select an item to preview it. Double-click or press Enter to open."); wrap: word-wrap; color: Theme.muted; font-size: 13px; }
                 }
             }
             if !root.showing-media && root.has-selection: VerticalLayout {
@@ -726,7 +745,7 @@ export component Workspace inherits Window {
                     invoked => { root.activate-selection(); }
                 }
                 if Tools.count > 0: Action {
-                    label: Tools.count > 1 ? "Actions for " + Tools.count + " items" : "File actions";
+                    label: Tools.count > 1 ? @tr("Actions for {} items", Tools.count) : @tr("File actions");
                     height: 36px; icon: Icons.more; solid: true;
                     available: !Tools.working && !root.busy; invoked => { Tools.open(Tool.files); }
                 }
@@ -736,7 +755,7 @@ export component Workspace inherits Window {
                         spacing: 12px; alignment: start;
                         Text { text: root.detail-title; wrap: char-wrap; color: Theme.ink; font-size: 17px; font-weight: 650; }
                         Text { text: root.detail-note; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
-                        if root.detail-modified != "": Text { text: "Modified  " + root.detail-modified; color: Theme.muted; font-size: 13px; }
+                        if root.detail-modified != "": Text { text: @tr("Modified  {}", root.detail-modified); color: Theme.muted; font-size: 13px; }
                     }
                 }
             }
@@ -763,6 +782,12 @@ export component Workspace inherits Window {
         }
         if !root.connected: Rectangle {
             background: Theme.base;
+            LanguagePicker {
+                x: parent.width - self.width - 24px;
+                y: (root.show-update ? 42px : 0px) + 16px;
+                index <=> root.language-index;
+                choose(index) => { root.choose-language(index); }
+            }
             VerticalLayout {
                 alignment: center; spacing: 15px; padding-left: 24px; padding-right: 24px;
                 HorizontalLayout { alignment: center;
@@ -770,11 +795,11 @@ export component Workspace inherits Window {
                 }
                 Text { text: "PikPak Rust"; color: Theme.ink; font-size: 27px; font-weight: 750; horizontal-alignment: center; }
                 if root.needs-cli: Text {
-                    text: "Set up the PikPak CLI";
+                    text: @tr("Set up the PikPak CLI");
                     color: Theme.ink; font-size: 18px; font-weight: 650; horizontal-alignment: center;
                 }
                 Text {
-                    text: root.status == "" ? "Sign in to browse your drive and play media." : root.status;
+                    text: root.status == "" ? @tr("Sign in to browse your drive and play media.") : root.status;
                     color: Theme.muted; font-size: 15px; wrap: word-wrap; horizontal-alignment: center;
                 }
                 if root.needs-cli: Rectangle {
@@ -785,14 +810,14 @@ export component Workspace inherits Window {
                         VerticalLayout {
                             padding: 16px; spacing: 12px;
                             Text {
-                                text: "Install the official CLI, then check again. If you already have it, choose the executable. You’ll approve read access in your browser.";
+                                text: @tr("Install the official CLI, then check again. If you already have it, choose the executable. You’ll approve read access in your browser.");
                                 color: Theme.ink; font-size: 14px; wrap: word-wrap; horizontal-alignment: center;
                             }
                             HorizontalLayout {
                                 height: 36px; spacing: 10px;
-                                Action { label: "Download CLI"; primary: true; available: !root.busy; invoked => { root.get-cli(); } }
-                                Action { label: "Choose executable…"; available: !root.busy; invoked => { root.check-cli(true); } }
-                                Action { label: root.busy ? "Checking…" : "Check again"; available: !root.busy; invoked => { root.check-cli(false); } }
+                                Action { label: @tr("Download CLI"); primary: true; available: !root.busy; invoked => { root.get-cli(); } }
+                                Action { label: @tr("Choose executable…"); available: !root.busy; invoked => { root.check-cli(true); } }
+                                Action { label: root.busy ? @tr("Checking…") : @tr("Check again"); available: !root.busy; invoked => { root.check-cli(false); } }
                             }
                         }
                     }
@@ -800,14 +825,14 @@ export component Workspace inherits Window {
                 if !root.needs-cli: HorizontalLayout { alignment: center;
                     Action {
                         height: 40px; width: 194px; primary: true; available: !root.busy;
-                        label: root.busy ? "Connecting…" : "Sign in with PikPak";
+                        label: root.busy ? @tr("Connecting…") : @tr("Sign in with PikPak");
                         invoked => { root.account(); }
                     }
                 }
                 HorizontalLayout { alignment: center;
-                    Action { quiet: true; label: "Hide to tray"; invoked => { root.hide-to-tray(); } }
-                    Action { quiet: true; label: "About"; invoked => { root.about = true; dialog.focus(); } }
-                    if !root.needs-cli: Action { quiet: true; label: "Choose CLI…"; available: !root.busy; invoked => { root.check-cli(true); } }
+                    Action { quiet: true; label: @tr("Hide to tray"); invoked => { root.hide-to-tray(); } }
+                    Action { quiet: true; label: @tr("About"); invoked => { root.about = true; dialog.focus(); } }
+                    if !root.needs-cli: Action { quiet: true; label: @tr("Choose CLI…"); available: !root.busy; invoked => { root.check-cli(true); } }
                 }
             }
         }
@@ -819,18 +844,18 @@ export component Workspace inherits Window {
             alignment: center; spacing: 14px; padding: 5px;
             Text {
                 text: root.downloading-update ? root.update-status :
-                    "PikPak Rust " + root.available-version + (root.update-ready ? " is ready to install." : " is available.");
+                    root.update-ready ? @tr("PikPak Rust {} is ready to install.", root.available-version) : @tr("PikPak Rust {} is available.", root.available-version);
                 vertical-alignment: center; color: Theme.ink;
             }
             Action {
-                label: root.downloading-update || root.update-ready ? "View update" : "Update & restart";
+                label: root.downloading-update || root.update-ready ? @tr("View update") : @tr("Update & restart");
                 width: 158px; primary: true; available: !root.checking-updates && !root.opening-update;
                 invoked => {
                     root.show-updates();
                     if !root.downloading-update && !root.update-ready { root.download-update(true); }
                 }
             }
-            Action { label: "Later"; width: 74px; quiet: true; invoked => { root.dismissed-update = true; } }
+            Action { label: @tr("Later"); width: 74px; quiet: true; invoked => { root.dismissed-update = true; } }
         }
     }
     if root.notice != "" && !root.modal-open: Rectangle {
@@ -843,7 +868,7 @@ export component Workspace inherits Window {
                 Tooltip { text: @markdown("\{root.notice}"); }
             }
             if root.notice-action != "": Action { width: 108px; label: root.notice-action; primary: true; available: !root.busy; invoked => { root.open-notice(); } }
-            Action { width: 32px; quiet: true; icon: Icons.clear; hint: "Dismiss"; invoked => { root.notice = ""; } }
+            Action { width: 32px; quiet: true; icon: Icons.clear; hint: @tr("Dismiss"); invoked => { root.notice = ""; } }
         }
     }
     local-library := LocalLibrary {
@@ -887,24 +912,24 @@ export component Workspace inherits Window {
             TouchArea {}
             filter-stack := VerticalLayout {
                 padding: 18px; spacing: 12px;
-                Text { text: "Search & filter"; font-size: 18px; font-weight: 650; color: Theme.ink; }
-                LineEdit { text <=> search-panel.draft-name; placeholder-text: "Name (optional)"; accessible-label: "Name"; }
-                CheckBox { text: "Search names in this folder and subfolders"; checked <=> search-panel.draft-local; }
+                Text { text: @tr("Search & filter"); font-size: 18px; font-weight: 650; color: Theme.ink; }
+                LineEdit { text <=> search-panel.draft-name; placeholder-text: @tr("Name (optional)"); accessible-label: @tr("Name"); }
+                CheckBox { text: @tr("Search names in this folder and subfolders"); checked <=> search-panel.draft-local; }
                 HorizontalLayout {
                     spacing: 10px;
-                    ComboBox { current-index <=> search-panel.draft-kind; accessible-label: "Type"; model: ["All types","Videos","Audio","Images","Folders","Files only"]; }
-                    LineEdit { text <=> search-panel.draft-extension; placeholder-text: "e.g. mp4, mkv"; accessible-label: "Extensions"; }
+                    ComboBox { current-index <=> search-panel.draft-kind; accessible-label: @tr("Type"); model: [@tr("All types"),@tr("Videos"),@tr("Audio"),@tr("Images"),@tr("Folders"),@tr("Files only")]; }
+                    LineEdit { text <=> search-panel.draft-extension; placeholder-text: @tr("e.g. mp4, mkv"); accessible-label: @tr("Extensions"); }
                 }
                 HorizontalLayout {
                     spacing: 10px;
-                    ComboBox { current-index <=> search-panel.draft-minutes; accessible-label: "Duration"; model: ["Any duration","5+ minutes","20+ minutes","1+ hour","2+ hours"]; }
-                    ComboBox { current-index <=> search-panel.draft-height; accessible-label: "Resolution"; model: ["Any resolution","480p or higher","720p or higher","1080p or higher","2160p or higher"]; }
+                    ComboBox { current-index <=> search-panel.draft-minutes; accessible-label: @tr("Duration"); model: [@tr("Any duration"),@tr("5+ minutes"),@tr("20+ minutes"),@tr("1+ hour"),@tr("2+ hours")]; }
+                    ComboBox { current-index <=> search-panel.draft-height; accessible-label: @tr("Resolution"); model: [@tr("Any resolution"),@tr("480p or higher"),@tr("720p or higher"),@tr("1080p or higher"),@tr("2160p or higher")]; }
                 }
-                Text { text: "Leave the name empty to filter the current folder."; font-size: 12px; color: Theme.muted; }
+                Text { text: @tr("Leave the name empty to filter the current folder."); font-size: 12px; color: Theme.muted; }
                 HorizontalLayout {
                     spacing: 10px; height: 36px;
-                    Action { label: "Reset"; width: 88px; invoked => { search-panel.reset(); } }
-                    Action { label: "Apply filters"; primary: true; horizontal-stretch: 1;
+                    Action { label: @tr("Reset"); width: 88px; invoked => { search-panel.reset(); } }
+                    Action { label: @tr("Apply filters"); primary: true; horizontal-stretch: 1;
                         invoked => {
                             root.search-text = search-panel.draft-name;
                             root.scope-local = search-panel.draft-local;
@@ -935,24 +960,36 @@ export component Workspace inherits Window {
             Rectangle {
                 x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
                 width: root.signing-out ? 380px : 500px;
-                height: root.signing-out ? 172px : root.available-version == "" ? 350px : 444px;
+                height: root.signing-out ? 172px : root.available-version == "" ? 366px : 462px;
                 background: Theme.panel; border-radius: 11px; border-width: 1px; border-color: Theme.edge;
                 TouchArea {}
                 VerticalLayout {
                     padding: 18px; spacing: 14px;
-                    Text { text: root.signing-out ? "Sign out of PikPak?" : "PikPak Rust " + root.app-version; color: Theme.ink; font-weight: 700; font-size: 18px; }
+                    HorizontalLayout {
+                        Text {
+                            text: root.signing-out ? @tr("Sign out of PikPak?") : "PikPak Rust " + root.app-version;
+                            color: Theme.ink; font-weight: 700; font-size: 18px; vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        if root.about: LanguagePicker {
+                            index <=> root.language-index;
+                            choose(index) => { root.choose-language(index); }
+                        }
+                    }
                     if root.signing-out: Text {
-                        text: "Playback will stop. Cached previews and the local search index for this account will be cleared.";
+                        text: @tr("Playback will stop. Cached previews and the local search index for this account will be cleared.");
                         wrap: word-wrap; color: Theme.muted; font-size: 14px;
                     }
                     if root.about: VerticalLayout {
                         spacing: 9px;
                         if root.available-version != "": Text {
                             color: Theme.accent; font-size: 15px; font-weight: 650;
-                            text: (root.opening-update ? "Installing " : root.update-ready ? "Ready to install " : root.downloading-update ? "Downloading " : "Update to ") + root.available-version;
+                            text: root.opening-update ? @tr("Installing {}", root.available-version) :
+                                root.update-ready ? @tr("Ready to install {}", root.available-version) :
+                                root.downloading-update ? @tr("Downloading {}", root.available-version) : @tr("Update to {}", root.available-version);
                         }
                         Text {
-                            text: root.update-status == "" ? "Check for a newer desktop release." : root.update-status;
+                            text: root.update-status == "" ? @tr("Check for a newer desktop release.") : root.update-status;
                             color: Theme.muted; font-size: 14px; wrap: word-wrap;
                         }
                         if root.downloading-update: ProgressIndicator {
@@ -964,10 +1001,10 @@ export component Workspace inherits Window {
                         HorizontalLayout {
                             height: 36px; spacing: 8px;
                             if root.downloading-update: Action {
-                                label: "Cancel download"; invoked => { root.cancel-update(); }
+                                label: @tr("Cancel download"); invoked => { root.cancel-update(); }
                             }
                             if !root.downloading-update && !root.update-ready: Action {
-                                label: root.available-version == "" ? "Check for updates" : "Download only";
+                                label: root.available-version == "" ? @tr("Check for updates") : @tr("Download only");
                                 available: !root.checking-updates;
                                 invoked => {
                                     if root.available-version == "" { root.check-updates(); }
@@ -975,37 +1012,37 @@ export component Workspace inherits Window {
                                 }
                             }
                             if root.available-version != "" && !root.downloading-update && !root.update-ready: Action {
-                                label: "Update & restart"; primary: true; available: !root.checking-updates;
+                                label: @tr("Update & restart"); primary: true; available: !root.checking-updates;
                                 invoked => { root.download-update(true); }
                             }
                             if root.update-ready: Action {
-                                label: "Show in folder"; available: !root.opening-update;
+                                label: @tr("Show in folder"); available: !root.opening-update;
                                 invoked => { root.show-download(); }
                             }
                             if root.update-ready: Action {
-                                label: root.opening-update ? "Installing…" : "Install & restart";
+                                label: root.opening-update ? @tr("Installing…") : @tr("Install & restart");
                                 primary: true; available: !root.opening-update;
                                 invoked => { root.install-update(); }
                             }
                         }
                     }
                     if root.about: CheckBox {
-                        text: "Check on startup, once per day"; checked <=> root.auto-updates;
+                        text: @tr("Check on startup, once per day"); checked <=> root.auto-updates;
                         toggled => { root.auto-updates-changed(self.checked); }
                     }
                     if root.about: AboutSlint { height: 100px; }
                     HorizontalLayout {
                         height: 36px; spacing: 10px;
                         if root.about && root.available-version != "" && !root.downloading-update && !root.update-ready: Action {
-                            label: "Check again"; quiet: true; available: !root.checking-updates;
+                            label: @tr("Check again"); quiet: true; available: !root.checking-updates;
                             invoked => { root.check-updates(); }
                         }
                         if root.about && root.available-version != "": Action {
-                            label: "View release"; quiet: true; available: !root.opening-update;
+                            label: @tr("View release"); quiet: true; available: !root.opening-update;
                             invoked => { root.open-update(); }
                         }
-                        Action { label: root.signing-out ? "Cancel" : root.downloading-update ? (root.restart-planned ? "Hide progress" : "Run in background") : "Close"; available: !root.opening-update; invoked => { root.close-dialog(); } }
-                        if root.signing-out: Action { label: "Sign out"; invoked => { root.close-dialog(); root.account(); } }
+                        Action { label: root.signing-out ? @tr("Cancel") : root.downloading-update ? (root.restart-planned ? @tr("Hide progress") : @tr("Run in background")) : @tr("Close"); available: !root.opening-update; invoked => { root.close-dialog(); } }
+                        if root.signing-out: Action { label: @tr("Sign out"); invoked => { root.close-dialog(); root.account(); } }
                     }
                 }
             }

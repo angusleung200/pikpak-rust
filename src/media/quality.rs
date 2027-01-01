@@ -16,7 +16,7 @@ enum Source {
 }
 
 pub struct Choice {
-    pub label: String,
+    resolution_label: String,
     pub url: Url,
     pub height: Option<u64>,
     pub bitrate: Option<u64>,
@@ -25,6 +25,17 @@ pub struct Choice {
 }
 
 impl Choice {
+    pub fn label(&self) -> String {
+        let value = &self.resolution_label;
+        match self.source {
+            Source::Automatic if value.is_empty() => tr!("Streaming").into(),
+            Source::Automatic => tr!("Stream · {}", value),
+            Source::Original if value.is_empty() => tr!("Original").into(),
+            Source::Original => tr!("Original · {}p", value),
+            Source::Rendition => value.clone(),
+        }
+    }
+
     pub fn playback_url(&self) -> &Url {
         self.local.as_ref().map(|(_, url)| url).unwrap_or(&self.url)
     }
@@ -56,11 +67,7 @@ pub fn initial(sources: &Sources, video: bool, original_height: u64) -> Vec<Choi
         && (!video || sources.stream != sources.original)
     {
         choices.push(Choice {
-            label: if sources.resolution.is_empty() {
-                "Streaming".into()
-            } else {
-                format!("Stream · {}", sources.resolution)
-            },
+            resolution_label: sources.resolution.clone(),
             url: url.clone(),
             height: resolution(&sources.resolution),
             bitrate: None,
@@ -72,10 +79,10 @@ pub fn initial(sources: &Sources, video: bool, original_height: u64) -> Vec<Choi
         && (video || sources.stream != sources.original)
     {
         choices.push(Choice {
-            label: if video && original_height > 0 {
-                format!("Original · {original_height}p")
+            resolution_label: if video && original_height > 0 {
+                original_height.to_string()
             } else {
-                "Original".into()
+                String::new()
             },
             url: url.clone(),
             height: None,
@@ -96,7 +103,7 @@ pub fn merge(choices: &mut Vec<Choice>, extra: Vec<Choice>) {
             if choice.source == Source::Original
                 || (existing.source == Source::Automatic && choice.source == Source::Rendition)
             {
-                existing.label = choice.label;
+                existing.resolution_label = choice.resolution_label;
                 existing.height = choice.height;
                 existing.bitrate = choice.bitrate;
                 existing.source = choice.source;
@@ -172,7 +179,7 @@ pub(super) fn renditions(data: &Value) -> Vec<Choice> {
         result.push((
             height,
             Choice {
-                label: format!("{height}p"),
+                resolution_label: format!("{height}p"),
                 url,
                 height: Some(height),
                 bitrate: media["video"]["bit_rate"]
@@ -503,13 +510,13 @@ mod tests {
             {"is_visible":true,"video":{"height":720},"link":{"url":"https://example.org/auto"}}
         ]});
         merge(&mut choices, renditions(&data));
-        assert_eq!(choices[0].label, "Original");
+        assert_eq!(choices[0].label(), "Original");
         assert_eq!(choices[0].playback_url().path(), "/original");
         assert!(has_default(&choices));
         let order = startup_order(&choices, false);
-        assert_eq!(choices[order[0]].label, "1080p");
+        assert_eq!(choices[order[0]].label(), "1080p");
         assert_eq!(choices[order[0]].playback_url().path(), "/hd");
-        assert_eq!(choices[order[1]].label, "Original");
+        assert_eq!(choices[order[1]].label(), "Original");
         let urls = preview_urls(&choices);
         assert_eq!(
             urls.iter().map(Url::path).collect::<Vec<_>>(),
@@ -563,7 +570,7 @@ mod tests {
     #[test]
     fn full_source_precedes_720p_without_changing_preview_order() {
         let mut choices = initial(&sources(), true, 2160);
-        assert_eq!(choices[0].label, "Original · 2160p");
+        assert_eq!(choices[0].label(), "Original · 2160p");
         assert_eq!(startup_order(&choices, false), [0, 1]);
         assert_eq!(startup_order(&choices, true), [1, 0]);
         assert_eq!(preview_urls(&choices)[0].path(), "/auto");
@@ -572,7 +579,7 @@ mod tests {
         ]});
         merge(&mut choices, renditions(&full));
         assert_eq!(startup_order(&choices, false), [2, 0, 1]);
-        assert_eq!(choices[2].label, "1080p");
+        assert_eq!(choices[2].label(), "1080p");
         assert_eq!(resolution("1920 × 1080"), Some(1080));
         assert_eq!(resolution("1280x720p"), Some(720));
         assert_eq!(resolution("HEVC H.265"), None);
@@ -585,7 +592,7 @@ mod tests {
             {"is_visible":true,"video":{"height":720},"link":{"url":"https://example.org/original"}}
         ]}));
         merge(&mut choices, initial(&sources(), true, 1080));
-        assert_eq!(choices[0].label, "Original · 1080p");
+        assert_eq!(choices[0].label(), "Original · 1080p");
         assert_eq!(startup_order(&choices, false), [0, 1]);
         assert_eq!(preview_urls(&choices)[0].path(), "/auto");
     }
@@ -594,14 +601,14 @@ mod tests {
     fn missing_or_identical_sources_still_offer_one_playable_choice() {
         let mut sources = sources();
         sources.original = None;
-        assert_eq!(initial(&sources, true, 0)[0].label, "Stream · 720p");
+        assert_eq!(initial(&sources, true, 0)[0].label(), "Stream · 720p");
         sources.original = sources.stream.clone();
         let choices = initial(&sources, true, 0);
         assert_eq!(choices.len(), 1);
-        assert_eq!(choices[0].label, "Original");
+        assert_eq!(choices[0].label(), "Original");
         assert_eq!(preview_urls(&choices).len(), 1);
         sources.stream = None;
-        assert_eq!(initial(&sources, true, 0)[0].label, "Original");
+        assert_eq!(initial(&sources, true, 0)[0].label(), "Original");
     }
 
     #[test]
@@ -628,7 +635,7 @@ mod tests {
         assert_eq!(
             renditions(&data)
                 .into_iter()
-                .map(|c| c.label)
+                .map(|c| c.label())
                 .collect::<Vec<_>>(),
             ["1080p", "480p"]
         );

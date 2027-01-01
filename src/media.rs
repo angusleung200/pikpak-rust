@@ -467,7 +467,7 @@ impl Active {
             return Ok(false);
         }
         let elapsed = wait.since.elapsed();
-        anyhow::ensure!(elapsed < Duration::from_secs(30), "Seek timed out");
+        anyhow::ensure!(elapsed < Duration::from_secs(30), tr!("Seek timed out"));
         // FLV's keyframe index is sometimes incomplete on the first pass.
         // Reissue the same target once if the decoder never prerolls.
         if elapsed >= Duration::from_secs(3)
@@ -478,7 +478,7 @@ impl Active {
             wait.retried = true;
             anyhow::ensure!(
                 self.seeker.seek(&self.pipeline.0, self.speed, wait.target),
-                "Seek failed"
+                tr!("Seek failed")
             );
             return Ok(true);
         }
@@ -513,17 +513,17 @@ impl Active {
             if stream_kind.contains(gst::StreamType::VIDEO) && self.video_id.is_none() {
                 self.video_id = Some(id);
             } else if stream_kind.contains(gst::StreamType::AUDIO) {
-                let label = track_name(&stream, "Audio", self.audio.len() + 1);
+                let label = track_name(&stream, tr!("Audio"), self.audio.len() + 1);
                 self.audio.push(Track { id, label });
             } else if stream_kind.contains(gst::StreamType::TEXT) {
-                let label = track_name(&stream, "Subtitle", self.subs.len() + 1);
+                let label = track_name(&stream, tr!("Subtitle"), self.subs.len() + 1);
                 self.subs.push(Track { id, label });
             }
         }
         Playback::Tracks {
             serial: self.serial,
             audio: self.audio.iter().map(|track| track.label.clone()).collect(),
-            subtitles: std::iter::once("Subtitles off".to_owned())
+            subtitles: std::iter::once(tr!("Subtitles off").to_owned())
                 .chain(self.subs.iter().map(|track| track.label.clone()))
                 .collect(),
         }
@@ -592,7 +592,7 @@ fn open_player(
     } else if active.is_none() {
         let _ = output.send(Playback::Failed {
             serial,
-            message: "Unable to start playback. Press Play to retry.",
+            message: tr!("Unable to start playback. Press Play to retry."),
         });
     }
     active
@@ -712,7 +712,7 @@ fn run_player(input: mpsc::Receiver<Control>, output: mpsc::Sender<Playback>, la
             Err(_) => {
                 let _ = output.send(Playback::Failed {
                     serial: active.serial,
-                    message: "Cannot decode this position. Retry or switch quality.",
+                    message: tr!("Cannot decode this position. Retry or switch quality."),
                 });
                 current.take();
                 continue;
@@ -753,7 +753,7 @@ fn run_player(input: mpsc::Receiver<Control>, output: mpsc::Sender<Playback>, la
                     active.playing = false;
                     let _ = output.send(Playback::Failed {
                         serial: active.serial,
-                        message: "Playback stopped. Press Play to retry or switch quality.",
+                        message: tr!("Playback stopped. Press Play to retry or switch quality."),
                     });
                     failed = true;
                     break;

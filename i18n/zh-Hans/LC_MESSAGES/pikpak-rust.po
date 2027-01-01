@@ -1,0 +1,2132 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: pikpak-rust\n"
+"Language: zh-Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "\nDouble-click or press Enter to open."
+msgstr "\n双击或按 Enter 打开。"
+
+msgid "\nFetching preview…"
+msgstr "\n正在获取预览…"
+
+msgid "\nIn recycle bin: {}"
+msgstr "\n回收站占用 {}"
+
+msgid "\nMembership expires: {}"
+msgstr "\n会员到期日为 {}"
+
+msgid "\nNo thumbnail is available for this item."
+msgstr "\n此项目没有缩略图。"
+
+msgid "  ·  Refresh needed"
+msgstr "  ·  需要更新"
+
+msgid "  ·  {} (line {}{})"
+msgstr "  ·  {}（第 {}{} 行）"
+
+msgid " · refresh needed"
+msgstr " · 需要更新"
+
+msgid "+10s"
+msgstr "+10 秒"
+
+msgid ", ascending"
+msgstr "，升序"
+
+msgid ", descending"
+msgstr "，降序"
+
+msgid "1 day"
+msgstr "1 天"
+
+msgid "1+ hour"
+msgstr "至少 1 小时"
+
+msgid "1080p or higher"
+msgstr "1080p 或以上"
+
+msgid "2+ hours"
+msgstr "至少 2 小时"
+
+msgid "20+ minutes"
+msgstr "至少 20 分钟"
+
+msgid "2160p or higher"
+msgstr "2160p 或以上"
+
+msgid "30 days"
+msgstr "30 天"
+
+msgid "480p or higher"
+msgstr "480p 或以上"
+
+msgid "5+ minutes"
+msgstr "至少 5 分钟"
+
+msgid "7 days"
+msgstr "7 天"
+
+msgid "720p or higher"
+msgstr "720p 或以上"
+
+msgid "A cloud item has a name that cannot be downloaded safely."
+msgstr "云端文件的名称不安全，无法下载。"
+
+msgid "A proposed name is already used in this folder. Rename in separate steps."
+msgstr "此文件夹中已有同名项目，请分开重命名。"
+
+msgid "About"
+msgstr "关于"
+
+msgid "About PikPak Rust"
+msgstr "关于 PikPak Rust"
+
+msgid "Account"
+msgstr "账号"
+
+msgid "Actions"
+msgstr "操作"
+
+msgid "Actions ({})"
+msgstr "操作 ({})"
+
+msgid "Actions for {} items"
+msgstr "操作 {} 项"
+
+msgid "Active"
+msgstr "使用中"
+
+msgid "Add .torrent…"
+msgstr "添加 .torrent…"
+
+msgid "Add download"
+msgstr "加入下载"
+
+msgid "Add downloads"
+msgstr "添加下载"
+
+msgid "Add star"
+msgstr "添加星标"
+
+msgid "Add to {}"
+msgstr "加到“{}”"
+
+msgid "Added {}"
+msgstr "于 {} 加入"
+
+msgid "Adding {} downloads…"
+msgstr "正在加入 {} 个下载…"
+
+msgid "Administrator approval was cancelled or unavailable. You can retry."
+msgstr "管理员授权已取消或不可用，可以重试。"
+
+msgid "All phases"
+msgstr "所有状态"
+
+msgid "All types"
+msgstr "所有类型"
+
+msgid "Allow full temporary downloads"
+msgstr "允许临时下载完整文件"
+
+msgid "An item changed or left this folder. Close and reopen batch rename."
+msgstr "项目已变更或不在此文件夹。请关闭并重新打开批量重命名。"
+
+msgid "Any duration"
+msgstr "不限时长"
+
+msgid "Any resolution"
+msgstr "不限分辨率"
+
+msgid "Anyone with this link will lose access."
+msgstr "所有持有此链接的人都会失去访问权。"
+
+msgid "Apply filters"
+msgstr "应用筛选"
+
+msgid "Apply rules to the name, then append optional numbers."
+msgstr "先应用命名规则，也可在名称后加入编号。"
+
+msgid "Approve access in your browser…"
+msgstr "请在浏览器中批准访问…"
+
+msgid "Approve read access in the official PikPak browser window."
+msgstr "请在官方 PikPak 浏览器窗口中授权读取。"
+
+msgid "Ascending · switch to descending"
+msgstr "升序，切换为降序"
+
+msgid "Audio"
+msgstr "音频"
+
+msgid "Authorization completed. You can now submit your request."
+msgstr "授权完成，现在可以提交请求。"
+
+msgid "Authorize file management and cloud downloads"
+msgstr "授权管理文件及云下载"
+
+msgid "Authorize file management in Account, then retry."
+msgstr "请在“账号”授权管理文件后重试。"
+
+msgid "Auto  ·  {}"
+msgstr "自动  ·  {}"
+
+msgid "Auto next"
+msgstr "自动播放下一项"
+
+msgid "Auto quality · up to 1080p"
+msgstr "自动画质，最高 1080p"
+
+msgid "Back"
+msgstr "返回"
+
+msgid "Back (Alt+Left or mouse Back)"
+msgstr "返回 (Alt+← 或鼠标返回键)"
+
+msgid "Back 10 seconds (←) · Shift+← for 1 second"
+msgstr "快退 10 秒 (←)，Shift+← 快退 1 秒"
+
+msgid "Batch rename"
+msgstr "批量重命名"
+
+msgid "Batch rename…"
+msgstr "批量重命名…"
+
+msgid "Before → After"
+msgstr "原名称 → 新名称"
+
+msgid "Browse and select files…"
+msgstr "浏览并选择文件…"
+
+msgid "Buffering {}%"
+msgstr "缓冲中 {}%"
+
+msgid "Buffering…"
+msgstr "缓冲中…"
+
+msgid "Build a local index to search My Drive."
+msgstr "请创建本地索引以搜索我的网盘。"
+
+msgid "Build index"
+msgstr "创建索引"
+
+msgid "Building your index…"
+msgstr "正在创建索引…"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Cancel all"
+msgstr "全部取消"
+
+msgid "Cancel all unfinished transfers?"
+msgstr "取消所有未完成的传输？"
+
+msgid "Cancel download"
+msgstr "取消下载"
+
+msgid "Cancel scan"
+msgstr "取消扫描"
+
+msgid "Cancelled"
+msgstr "已取消"
+
+msgid "Cancelling"
+msgstr "正在取消"
+
+msgid "Cannot decode this position. Retry or switch quality."
+msgstr "无法解码这个位置，请重试或切换画质。"
+
+msgid "Cannot read the local index. Rebuild it to continue."
+msgstr "无法读取本地索引，请重新创建。"
+
+msgid "Cannot read this torrent. Check the file format."
+msgstr "无法读取种子文件，请检查文件格式。"
+
+msgid "Cannot seek this stream"
+msgstr "此流媒体无法跳转"
+
+msgid "Change star"
+msgstr "变更星标"
+
+msgid "Change…"
+msgstr "更改…"
+
+msgid "Check again"
+msgstr "再次检查"
+
+msgid "Check for a newer desktop release."
+msgstr "检查是否有新版桌面应用。"
+
+msgid "Check for updates"
+msgstr "检查更新"
+
+msgid "Check on startup, once per day"
+msgstr "启动时检查，每天一次"
+
+msgid "Check the SRT / VTT file"
+msgstr "请检查 SRT 或 VTT 文件"
+
+msgid "Check the share passcode."
+msgstr "请检查分享提取码。"
+
+msgid "Checking all names in this folder…"
+msgstr "正在检查此文件夹的所有名称…"
+
+msgid "Checking for updates…"
+msgstr "正在检查更新…"
+
+msgid "Checking…"
+msgstr "检查中…"
+
+msgid "Choose CLI…"
+msgstr "选择 CLI…"
+
+msgid "Choose a .torrent file."
+msgstr "请选择 .torrent 文件。"
+
+msgid "Choose a UTF-8 subtitle file."
+msgstr "请选择 UTF-8 编码的字幕文件。"
+
+msgid "Choose a destination folder. Existing files are kept."
+msgstr "请选择目的地文件夹。现有文件会保留。"
+
+msgid "Choose a destination outside the selected folders."
+msgstr "请选择所选文件夹以外的位置。"
+
+msgid "Choose a file action."
+msgstr "请选择文件操作。"
+
+msgid "Choose a file or a folder. All files inside the chosen folder will be uploaded."
+msgstr "请选择文件或文件夹。所选文件夹内的所有文件都会上传。"
+
+msgid "Choose a folder"
+msgstr "选择文件夹"
+
+msgid "Choose a folder outside the selection. Browse its path first when moving folders."
+msgstr "请在所选项目以外选择文件夹。移动文件夹前请先浏览其路径。"
+
+msgid "Choose a folder tab as the destination."
+msgstr "请选择文件夹标签页作为目的地。"
+
+msgid "Choose a local file or folder, or enter its full path."
+msgstr "请选择本地文件或文件夹，或输入完整路径。"
+
+msgid "Choose a positive expiration in days, or -1 for no expiration."
+msgstr "请输入大于零的有效天数，或输入 -1 表示永不过期。"
+
+msgid "Choose a regular file or folder to upload."
+msgstr "请选择普通文件或文件夹上传。"
+
+msgid "Choose a valid Windows filename."
+msgstr "请使用有效的 Windows 文件名。"
+
+msgid "Choose a valid task phase."
+msgstr "请选择有效的任务状态。"
+
+msgid "Choose absolute paths with UTF-8 names."
+msgstr "请选择名称使用 UTF-8 编码的绝对路径。"
+
+msgid "Choose an SRT or VTT file."
+msgstr "请选择 SRT 或 VTT 文件。"
+
+msgid "Choose an absolute folder without parent-directory components."
+msgstr "请使用绝对路径，不能包含返回上一级的路径组件。"
+
+msgid "Choose an existing download folder without symbolic links"
+msgstr "请选择已存在且不含符号链接的下载文件夹"
+
+msgid "Choose an upload or download to transfer."
+msgstr "请选择上传或下载项目以开始传输。"
+
+msgid "Choose executable…"
+msgstr "选择可执行文件…"
+
+msgid "Choose files to preview the contents, or save the entire share."
+msgstr "选择文件以预览内容，或保存整个分享。"
+
+msgid "Choose shared files"
+msgstr "选择分享的文件"
+
+msgid "Choose the official pikpak executable."
+msgstr "请选择官方 pikpak 可执行文件。"
+
+msgid "Clear finished"
+msgstr "清除已完成"
+
+msgid "Clear history"
+msgstr "清除记录"
+
+msgid "Clear search"
+msgstr "清除搜索"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "Close (Esc)"
+msgstr "关闭 (Esc)"
+
+msgid "Close and reopen to retry the folder check."
+msgstr "请关闭再重新打开，以重试文件夹检查。"
+
+msgid "Close filmstrip (Esc)"
+msgstr "关闭胶片预览 (Esc)"
+
+msgid "Close player"
+msgstr "关闭播放器"
+
+msgid "Close settings"
+msgstr "关闭设置"
+
+msgid "Close tab"
+msgstr "关闭标签页"
+
+msgid "Cloud download"
+msgstr "云下载"
+
+msgid "Cloud download added."
+msgstr "已添加云下载。"
+
+msgid "Cloud download phase"
+msgstr "云下载状态"
+
+msgid "Cloud download task removed. Existing files were kept."
+msgstr "已移除云下载任务，原有文件已保留。"
+
+msgid "Cloud download tasks removed. Existing files were kept."
+msgstr "已移除云下载任务，原有文件已保留。"
+
+msgid "Cloud downloads"
+msgstr "云下载"
+
+msgid "Collapse {}"
+msgstr "折叠“{}”"
+
+msgid "Complete"
+msgstr "已完成"
+
+msgid "Completed files stay in place. You can retry cancelled items."
+msgstr "已完成的文件会保留，已取消的项目可重试。"
+
+msgid "Confirm"
+msgstr "确认"
+
+msgid "Connected Apps quota and speed limits ↗"
+msgstr "已连接应用程序的配额与速度限制 ↗"
+
+msgid "Connected Apps quota reached. Transfers may be slowed or blocked. Check Account for quota limits."
+msgstr "已达连接应用程序的配额上限，传输可能会减速或暂停。请在“账号”查看配额。"
+
+msgid "Connecting to PikPak…"
+msgstr "正在连接 PikPak…"
+
+msgid "Connecting…"
+msgstr "连接中…"
+
+msgid "Continue"
+msgstr "继续"
+
+msgid "Continue watching"
+msgstr "继续观看"
+
+msgid "Converted locally to Magnet. Review the links and trackers before sending to PikPak."
+msgstr "已在本地转为磁力链接。发送至 PikPak 前，请先检查链接及Tracker 服务器。"
+
+msgid "Copied"
+msgstr "已复制"
+
+msgid "Copy here"
+msgstr "复制到这里"
+
+msgid "Copy requested."
+msgstr "已请求复制。"
+
+msgid "Copy share details"
+msgstr "复制分享信息"
+
+msgid "Copy to folder"
+msgstr "复制到文件夹"
+
+msgid "Copy to…"
+msgstr "复制到…"
+
+msgid "Could not change the language."
+msgstr "无法切换语言。"
+
+msgid "Could not change the transfer's pause state."
+msgstr "无法暂停或继续传输。"
+
+msgid "Could not check for updates. Try again later."
+msgstr "无法检查更新，请稍后再试。"
+
+msgid "Could not create a private download folder."
+msgstr "无法创建私人下载文件夹。"
+
+msgid "Could not download or verify this update. Check for updates and try again."
+msgstr "下载或验证失败。请检查更新后重试。"
+
+msgid "Could not finish the download without replacing existing data"
+msgstr "现有数据会被覆盖，无法完成下载"
+
+msgid "Could not open Downloads."
+msgstr "无法打开“下载”文件夹。"
+
+msgid "Could not open a playable stream."
+msgstr "无法打开可播放的流媒体。"
+
+msgid "Could not open the browser. Check your default browser settings."
+msgstr "无法打开浏览器，请检查默认浏览器设置。"
+
+msgid "Could not open the file window. {}"
+msgstr "无法打开文件窗口。{}"
+
+msgid "Could not open the file."
+msgstr "无法打开文件。"
+
+msgid "Could not open the saved path. Check the file and its default application."
+msgstr "无法打开保存位置，请检查文件及默认应用程序。"
+
+msgid "Could not save playback history and shortcuts."
+msgstr "无法保存播放记录和快捷方式。"
+
+msgid "Could not save the index. Check free space."
+msgstr "无法保存索引，请检查可用空间。"
+
+msgid "Could not save your view settings for next time."
+msgstr "无法保存查看设置供下次使用。"
+
+msgid "Could not start the official PikPak CLI. Check that you installed the correct version."
+msgstr "无法启动官方 PikPak CLI，请确认安装的版本正确。"
+
+msgid "Create folder"
+msgstr "创建文件夹"
+
+msgid "Create link"
+msgstr "创建链接"
+
+msgid "Create share link"
+msgstr "创建分享链接"
+
+msgid "Creation date unreported"
+msgstr "没有创建日期"
+
+msgid "Daily cloud download limit reached. Try again after the daily reset."
+msgstr "已达每日云下载上限，请等配额重置后再试。"
+
+msgid "Descending · switch to ascending"
+msgstr "降序，切换为升序"
+
+msgid "Details"
+msgstr "详情"
+
+msgid "Digits"
+msgstr "位数"
+
+msgid "Dismiss"
+msgstr "关闭"
+
+msgid "Done"
+msgstr "完成"
+
+msgid "Download"
+msgstr "下载"
+
+msgid "Download CLI"
+msgstr "下载 CLI"
+
+msgid "Download cancelled. You can try again."
+msgstr "已取消下载，可以再试一次。"
+
+msgid "Download complete · {}"
+msgstr "下载完成 · {}"
+
+msgid "Download details"
+msgstr "下载详情"
+
+msgid "Download failed · {}  {}"
+msgstr "下载失败 · {}  {}"
+
+msgid "Download only"
+msgstr "仅下载"
+
+msgid "Download this file to open it in another app."
+msgstr "请先下载文件，再用其他应用程序打开。"
+
+msgid "Download to computer"
+msgstr "下载至电脑"
+
+msgid "Downloaded to {}"
+msgstr "已下载至 {}"
+
+msgid "Downloading"
+msgstr "下载中"
+
+msgid "Downloading {}"
+msgstr "正在下载 {}"
+
+msgid "Downloads"
+msgstr "下载任务"
+
+msgid "Download…"
+msgstr "下载…"
+
+msgid "Drag to resize · Double-click to reset"
+msgstr "拖动调整大小，双击重置"
+
+msgid "Drive changed · refresh the index for current results."
+msgstr "网盘内容已变更，请更新索引以获取最新结果。"
+
+msgid "Duplicates"
+msgstr "重复文件"
+
+msgid "Duplicates skipped"
+msgstr "已跳过重复项目"
+
+msgid "Duration"
+msgstr "时长"
+
+msgid "Earlier scenes"
+msgstr "较早的片段"
+
+msgid "Enter a PikPak link in the form https://mypikpak.com/s/shareID."
+msgstr "请使用 https://mypikpak.com/s/shareID 格式的 PikPak 链接。"
+
+msgid "Enter a PikPak share link or share ID."
+msgstr "请输入 PikPak 分享链接或分享 ID。"
+
+msgid "Enter a different name."
+msgstr "请输入不同的名称。"
+
+msgid "Enter a name"
+msgstr "输入名称"
+
+msgid "Enter a name between 1 and 255 bytes without control characters."
+msgstr "名称长度须为 1 至 255 字节，不能包含控制字符。"
+
+msgid "Enter a nonnegative starting number."
+msgstr "请输入非负的起始编号。"
+
+msgid "Enter a share link from mypikpak.com."
+msgstr "请输入来自 mypikpak.com 的分享链接。"
+
+msgid "Enter a valid HTTP, HTTPS, or magnet link without embedded credentials."
+msgstr "请输入不含登录数据的有效 HTTP、HTTPS 或磁力链接。"
+
+msgid "Enter a valid HTTP, HTTPS, or magnet link."
+msgstr "请输入有效的 HTTP、HTTPS 或磁力链接。"
+
+msgid "Enter an absolute path or browse"
+msgstr "输入绝对路径或浏览"
+
+msgid "Error"
+msgstr "错误"
+
+msgid "Exit full screen (Esc)"
+msgstr "退出全屏 (Esc)"
+
+msgid "Expand {}"
+msgstr "展开“{}”"
+
+msgid "Expected a magnet link."
+msgstr "请输入磁力链接。"
+
+msgid "Expired"
+msgstr "已过期"
+
+msgid "Expires: {}"
+msgstr "到期日 {}"
+
+msgid "Extensions"
+msgstr "扩展名"
+
+msgid "Failed"
+msgstr "失败"
+
+msgid "File"
+msgstr "文件"
+
+msgid "File actions"
+msgstr "文件操作"
+
+msgid "File actions and transfers"
+msgstr "文件操作及传输"
+
+msgid "Files and folders"
+msgstr "文件和文件夹"
+
+msgid "Files only"
+msgstr "仅文件"
+
+msgid "Files ordered by creation date. Unreported dates are omitted; refresh older indexes."
+msgstr "按创建日期排序。没有日期的项目会跳过，请更新旧索引。"
+
+msgid "Files…"
+msgstr "文件…"
+
+msgid "Fill · crop edges"
+msgstr "填满窗口，裁切边缘"
+
+msgid "Filmstrip   ·   {} / {}"
+msgstr "胶片预览   ·   {} / {}"
+
+msgid "Filmstrip (G)"
+msgstr "胶片预览 (G)"
+
+msgid "Filter groups by a file name"
+msgstr "按文件名筛选群组"
+
+msgid "Filter indexed file names"
+msgstr "筛选已索引的文件名"
+
+msgid "Find duplicates"
+msgstr "查找重复文件"
+
+msgid "Find text"
+msgstr "查找文本"
+
+msgid "Finish or cancel pending work before updating."
+msgstr "更新前请先完成或取消待处理的工作。"
+
+msgid "Finish the current action before downloading."
+msgstr "请先完成当前操作再下载。"
+
+msgid "Finished"
+msgstr "播放完毕"
+
+msgid "Fit · keep aspect ratio"
+msgstr "适应窗口，保持比例"
+
+msgid "Fix invalid lines before adding downloads."
+msgstr "加入下载前请先修正无效的行。"
+
+msgid "Folder"
+msgstr "文件夹"
+
+msgid "Folder created."
+msgstr "已创建文件夹。"
+
+msgid "Folder information unavailable."
+msgstr "无法获取文件夹信息。"
+
+msgid "Folders"
+msgstr "文件夹"
+
+msgid "Folder…"
+msgstr "文件夹…"
+
+msgid "Forward 10 seconds (→) · Shift+→ for 1 second"
+msgstr "快进 10 秒 (→)，Shift+→ 快进 1 秒"
+
+msgid "Frame {}"
+msgstr "帧 {}"
+
+msgid "Full image unavailable"
+msgstr "无法获取原图"
+
+msgid "Full screen (F)"
+msgstr "全屏 (F)"
+
+msgid "Generate passcode"
+msgstr "生成提取码"
+
+msgid "Grid view"
+msgstr "网格视图"
+
+msgid "Group {}  ·  {} copies  ·  {}"
+msgstr "第 {} 组  ·  {} 份  ·  {}"
+
+msgid "Hide"
+msgstr "隐藏"
+
+msgid "Hide details"
+msgstr "隐藏详情"
+
+msgid "Hide folders"
+msgstr "隐藏文件夹"
+
+msgid "Hide progress"
+msgstr "隐藏进度"
+
+msgid "Hide to system tray"
+msgstr "最小化到系统托盘"
+
+msgid "Hide to tray"
+msgstr "最小化到托盘"
+
+msgid "Hide transfers"
+msgstr "隐藏传输"
+
+msgid "Image"
+msgstr "图片"
+
+msgid "Image preview"
+msgstr "图片预览"
+
+msgid "Image preview unavailable."
+msgstr "无法预览图片。"
+
+msgid "Images"
+msgstr "图片"
+
+msgid "In player"
+msgstr "播放中"
+
+msgid "Index My Drive on this device"
+msgstr "在此设备创建网盘索引"
+
+msgid "Index directory unavailable"
+msgstr "索引目录不可用"
+
+msgid "Install & restart"
+msgstr "安装并重启"
+
+msgid "Install the official CLI, then check again. If you already have it, choose the executable. You’ll approve read access in your browser."
+msgstr "请安装官方 CLI 后再检查。如已安装，请选择可执行文件。你需要在浏览器中授权读取。"
+
+msgid "Installing {}"
+msgstr "正在安装 {}"
+
+msgid "Installing…"
+msgstr "安装中…"
+
+msgid "Invalid"
+msgstr "无效"
+
+msgid "Invalid destination"
+msgstr "目的地无效"
+
+msgid "Invalid download filename."
+msgstr "下载文件名无效。"
+
+msgid "Invalid download path."
+msgstr "下载路径无效。"
+
+msgid "Invalid folder in local index."
+msgstr "本地索引中有无效的文件夹。"
+
+msgid "Invalid local index."
+msgstr "本地索引无效。"
+
+msgid "Invalid magnet link. No download was started."
+msgstr "磁力链接无效，未开始下载。"
+
+msgid "Item renamed."
+msgstr "已重命名。"
+
+msgid "Item starred."
+msgstr "已添加星标。"
+
+msgid "Items moved to the trash."
+msgstr "已移到回收站。"
+
+msgid "Keep transfers"
+msgstr "继续传输"
+
+msgid "Language"
+msgstr "语言"
+
+msgid "Later"
+msgstr "稍后"
+
+msgid "Later scenes"
+msgstr "较后的片段"
+
+msgid "Leave the name empty to filter the current folder."
+msgstr "名称留空即可筛选当前文件夹。"
+
+msgid "Library"
+msgstr "媒体库"
+
+msgid "List view"
+msgstr "列表视图"
+
+msgid "Load SRT or VTT…"
+msgstr "加载 SRT 或 VTT…"
+
+msgid "Load more"
+msgstr "加载更多"
+
+msgid "Loading account details…"
+msgstr "正在加载账号详情…"
+
+msgid "Loading audio…"
+msgstr "正在加载音频…"
+
+msgid "Loading folder…"
+msgstr "正在加载文件夹…"
+
+msgid "Loading image…"
+msgstr "正在加载图片…"
+
+msgid "Loading local index…"
+msgstr "正在加载本地索引…"
+
+msgid "Loading remaining items…"
+msgstr "正在加载其余项目…"
+
+msgid "Loading video…"
+msgstr "正在加载视频…"
+
+msgid "Loading…"
+msgstr "加载中…"
+
+msgid "Local file or folder"
+msgstr "本地文件或文件夹"
+
+msgid "Local library"
+msgstr "本地索引"
+
+msgid "Local search"
+msgstr "本地搜索"
+
+msgid "Local search (Ctrl+Shift+F)"
+msgstr "本地搜索 (Ctrl+Shift+F)"
+
+msgid "Local transfers"
+msgstr "本地传输"
+
+msgid "Loop playlist"
+msgstr "列表循环"
+
+msgid "Magnet and web links"
+msgstr "磁力链接和网址"
+
+msgid "Modified"
+msgstr "修改时间"
+
+msgid "Modified  {}"
+msgstr "修改时间  {}"
+
+msgid "Modified {}"
+msgstr "修改时间 {}"
+
+msgid "More folders"
+msgstr "更多文件夹"
+
+msgid "Move here"
+msgstr "移到这里"
+
+msgid "Move requested."
+msgstr "已请求移动。"
+
+msgid "Move to folder"
+msgstr "移动到文件夹"
+
+msgid "Move to recycle bin"
+msgstr "移到回收站"
+
+msgid "Move to recycle bin?"
+msgstr "移到回收站？"
+
+msgid "Move to recycle bin…"
+msgstr "移到回收站…"
+
+msgid "Move to…"
+msgstr "移动到…"
+
+msgid "Mute (M)"
+msgstr "静音 (M)"
+
+msgid "Muted"
+msgstr "已静音"
+
+msgid "My Drive"
+msgstr "我的网盘"
+
+msgid "My shares"
+msgstr "我的分享"
+
+msgid "Name"
+msgstr "名称"
+
+msgid "Name (optional)"
+msgstr "名称（选填）"
+
+msgid "Names must be 1–255 bytes without slashes or control characters."
+msgstr "名称长度须为 1 至 255 字节，不能包含斜线或控制字符。"
+
+msgid "New folder"
+msgstr "新建文件夹"
+
+msgid "New folder (Ctrl+Shift+N)"
+msgstr "新建文件夹 (Ctrl+Shift+N)"
+
+msgid "New tab (Ctrl+T)"
+msgstr "新建标签页 (Ctrl+T)"
+
+msgid "Newest first · {} creation dates unreported"
+msgstr "最新在先 · {} 项没有创建日期"
+
+msgid "Next"
+msgstr "下一个"
+
+msgid "Next tab"
+msgstr "下一个标签页"
+
+msgid "No cloud downloads"
+msgstr "没有云下载任务"
+
+msgid "No expiry"
+msgstr "永久有效"
+
+msgid "No local transfers"
+msgstr "没有本地传输"
+
+msgid "No matches  ·  {}"
+msgstr "没有相符项目  ·  {}"
+
+msgid "No matches. Try another name."
+msgstr "找不到相符项目，请试试其他名称。"
+
+msgid "No saved shares"
+msgstr "没有保存的分享"
+
+msgid "No shared links"
+msgstr "没有分享链接"
+
+msgid "No subfolders"
+msgstr "没有子文件夹"
+
+msgid "No task details"
+msgstr "没有任务详情"
+
+msgid "No timed text found in this file."
+msgstr "文件中没有含时间码的字幕。"
+
+msgid "Nothing in this folder"
+msgstr "文件夹是空的"
+
+msgid "Number"
+msgstr "编号"
+
+msgid "Number padding"
+msgstr "补零位数"
+
+msgid "Number sequence is too large."
+msgstr "编号超出范围。"
+
+msgid "On demand"
+msgstr "按需加载"
+
+msgid "One link per line"
+msgstr "每行一个链接"
+
+msgid "Open"
+msgstr "打开"
+
+msgid "Open a destination folder before pasting."
+msgstr "粘贴前请先打开目的地文件夹。"
+
+msgid "Open a video before adding subtitles."
+msgstr "请先打开视频再加入字幕。"
+
+msgid "Open folder"
+msgstr "打开文件夹"
+
+msgid "Open folder in new tab"
+msgstr "在新标签页打开文件夹"
+
+msgid "Open in new window"
+msgstr "在新窗口打开"
+
+msgid "Open the containing folder instead"
+msgstr "请改为打开所在文件夹"
+
+msgid "Open the containing folder without search or filters before batch rename."
+msgstr "批量重命名前请打开所在文件夹，并清除搜索和筛选条件。"
+
+msgid "Open this folder at startup"
+msgstr "启动时打开此文件夹"
+
+msgid "Opened from a magnet link. Confirm the destination to start the cloud download."
+msgstr "已从磁力链接打开。请确认目的地以开始云下载。"
+
+msgid "Opening…"
+msgstr "打开中…"
+
+msgid "Original"
+msgstr "原画"
+
+msgid "Original · {}p"
+msgstr "原画 · {}p"
+
+msgid "Other files"
+msgstr "其他文件"
+
+msgid "Overview"
+msgstr "概览"
+
+msgid "Padding must be between 1 and 12."
+msgstr "补零位数必须在 1 至 12。"
+
+msgid "Parent folder"
+msgstr "上级文件夹"
+
+msgid "Passcode, if required"
+msgstr "如有需要，请输入提取码"
+
+msgid "Paste Magnet or HTTP links, or drop a .torrent file"
+msgstr "粘贴磁力或 HTTP 链接，或拖入 .torrent 文件"
+
+msgid "Paste a share link"
+msgstr "粘贴分享链接"
+
+msgid "Pause"
+msgstr "暂停"
+
+msgid "Pause (Space)"
+msgstr "暂停（空格键）"
+
+msgid "Pause queue"
+msgstr "暂停队列"
+
+msgid "Paused"
+msgstr "已暂停"
+
+msgid "Paused · {}"
+msgstr "已暂停 · {}"
+
+msgid "Pending"
+msgstr "等待中"
+
+msgid "PikPak Rust {} is available."
+msgstr "PikPak Rust {} 已推出。"
+
+msgid "PikPak Rust {} is ready to install."
+msgstr "PikPak Rust {} 已可安装。"
+
+msgid "PikPak account"
+msgstr "PikPak 账号"
+
+msgid "PikPak could not complete this request. Check your connection and try again."
+msgstr "PikPak 无法完成请求，请检查网络连接后再试。"
+
+msgid "PikPak created the share but returned an unreadable response. Check My Shares before creating another."
+msgstr "PikPak 已创建分享，但无法读取响应。再次创建前请先查看“我的分享”。"
+
+msgid "PikPak created the share but returned no password. Check My Shares."
+msgstr "PikPak 已创建分享，但没有返回提取码。请查看“我的分享”。"
+
+msgid "PikPak created the share but returned no valid link. Check My Shares."
+msgstr "PikPak 已创建分享，但没有返回有效链接。请查看“我的分享”。"
+
+msgid "PikPak did not produce a regular downloaded file."
+msgstr "PikPak 产生的下载项目并非普通文件。"
+
+msgid "PikPak did not produce the downloaded file"
+msgstr "PikPak 未产生下载文件"
+
+msgid "PikPak did not respond in time. Try again."
+msgstr "PikPak 响应超时，请再试一次。"
+
+msgid "PikPak did not return a file. Refresh the destination folder."
+msgstr "PikPak 没有返回文件。请刷新目的地文件夹。"
+
+msgid "PikPak did not return a playable source."
+msgstr "PikPak 未返回可播放的来源。"
+
+msgid "PikPak did not return a shared file list."
+msgstr "PikPak 未返回分享文件列表。"
+
+msgid "PikPak download complete"
+msgstr "PikPak 下载完成"
+
+msgid "PikPak download failed"
+msgstr "PikPak 下载失败"
+
+msgid "PikPak is rate limiting requests. Wait before retrying."
+msgstr "PikPak 正限制请求频率，请稍候再试。"
+
+msgid "PikPak link or share ID"
+msgstr "PikPak 链接或分享 ID"
+
+msgid "PikPak needs permission to manage files, cloud downloads, and shares. Authorize management to continue."
+msgstr "PikPak 需要权限才能管理文件、云下载和分享。请先授权。"
+
+msgid "PikPak repeated a folder page while downloading. Try again."
+msgstr "下载时 PikPak 重复返回同一页文件夹，请再试一次。"
+
+msgid "PikPak repeated a folder page."
+msgstr "PikPak 重复返回同一页文件夹。"
+
+msgid "PikPak repeated a listing page."
+msgstr "PikPak 重复返回同一页列表。"
+
+msgid "PikPak repeated a listing page. Refresh and try again."
+msgstr "PikPak 重复返回同一页列表，请刷新后再试。"
+
+msgid "PikPak repeated a page. Try refreshing."
+msgstr "PikPak 重复返回同一页，请刷新。"
+
+msgid "PikPak returned a repeated item while downloading. Refresh the folder and try again."
+msgstr "下载时 PikPak 返回重复项目。请刷新文件夹后再试。"
+
+msgid "PikPak returned an unexpected listing response."
+msgstr "PikPak 返回的列表格式异常。"
+
+msgid "PikPak returned an unexpected response"
+msgstr "PikPak 响应格式异常"
+
+msgid "PikPak saves the files in your cloud drive. Track progress in Downloads."
+msgstr "PikPak 会将文件保存到网盘。请在“下载任务”查看进度。"
+
+msgid "PikPak search is unavailable. You can still browse folders."
+msgstr "PikPak 搜索暂时不可用，仍可浏览文件夹。"
+
+msgid "PikPak transfer quota reached. Check your transfer limits before retrying."
+msgstr "已达 PikPak 传输配额上限。请先检查传输限制再重试。"
+
+msgid "PikPak will restore these items to their original folders."
+msgstr "PikPak 会将这些项目还原至原文件夹。"
+
+msgid "PikPak will restore this item to its original folder."
+msgstr "PikPak 会将项目还原至原文件夹。"
+
+msgid "Pin folder"
+msgstr "固定文件夹"
+
+msgid "Pinned folders"
+msgstr "已固定的文件夹"
+
+msgid "Play"
+msgstr "播放"
+
+msgid "Play (Space)"
+msgstr "播放（空格键）"
+
+msgid "Play in sidebar"
+msgstr "在侧栏播放"
+
+msgid "Play mode"
+msgstr "播放模式"
+
+msgid "Play now"
+msgstr "立即播放"
+
+msgid "Playback"
+msgstr "播放"
+
+msgid "Playback quality"
+msgstr "播放画质"
+
+msgid "Playback settings"
+msgstr "播放设置"
+
+msgid "Playback stopped. Press Play to retry or switch quality."
+msgstr "播放已停止。请点击“播放”重试或切换画质。"
+
+msgid "Playback will stop. Cached previews and the local search index for this account will be cleared."
+msgstr "播放将会停止，并清除此账号的预览缓存及本地搜索索引。"
+
+msgid "Player"
+msgstr "播放器"
+
+msgid "Playlist"
+msgstr "播放列表"
+
+msgid "Playlist · {}"
+msgstr "播放列表 · {}"
+
+msgid "Position in seconds"
+msgstr "播放位置（秒）"
+
+msgid "Prefix"
+msgstr "前缀"
+
+msgid "Preload and cache"
+msgstr "预加载并缓存"
+
+msgid "Preload in memory"
+msgstr "预加载到内存"
+
+msgid "Preparing download…"
+msgstr "正在准备下载…"
+
+msgid "Preparing temporary copy…"
+msgstr "正在准备临时副本…"
+
+msgid "Preparing… {}%"
+msgstr "准备中… {}%"
+
+msgid "Preserve file extensions"
+msgstr "保留扩展名"
+
+msgid "Preview"
+msgstr "预览"
+
+msgid "Preview cancelled"
+msgstr "已取消预览"
+
+msgid "Preview in sidebar"
+msgstr "在侧栏预览"
+
+msgid "Previous"
+msgstr "上一个"
+
+msgid "Previous tab"
+msgstr "上一个标签页"
+
+msgid "Processing"
+msgstr "处理中"
+
+msgid "Quality unavailable · kept previous stream"
+msgstr "此画质不可用，已保留原播放源"
+
+msgid "Queue download"
+msgstr "加入下载队列"
+
+msgid "Queue upload"
+msgstr "加入上传队列"
+
+msgid "Queued"
+msgstr "等待中"
+
+msgid "Quit"
+msgstr "退出"
+
+msgid "Ready"
+msgstr "就绪"
+
+msgid "Ready to install {}"
+msgstr "{} 已可安装"
+
+msgid "Recent destinations"
+msgstr "最近使用的位置"
+
+msgid "Recently added"
+msgstr "最近添加"
+
+msgid "Recycle bin"
+msgstr "回收站"
+
+msgid "Recycle bin is empty"
+msgstr "回收站是空的"
+
+msgid "Reduce player"
+msgstr "缩小播放器"
+
+msgid "Refresh"
+msgstr "刷新"
+
+msgid "Refresh folder"
+msgstr "刷新文件夹"
+
+msgid "Refresh index"
+msgstr "更新索引"
+
+msgid "Remove"
+msgstr "移除"
+
+msgid "Remove cloud download?"
+msgstr "移除云下载？"
+
+msgid "Remove from history"
+msgstr "从记录移除"
+
+msgid "Remove from startup tabs"
+msgstr "从启动标签页移除"
+
+msgid "Remove selected…"
+msgstr "移除所选项目…"
+
+msgid "Remove star"
+msgstr "移除星标"
+
+msgid "Remove subtitles"
+msgstr "移除字幕"
+
+msgid "Remove task"
+msgstr "移除任务"
+
+msgid "Remove this item from your starred files?"
+msgstr "要移除此项的星标吗？"
+
+msgid "Remove {} cloud downloads?"
+msgstr "移除 {} 个云下载？"
+
+msgid "Remove {} tasks"
+msgstr "移除 {} 个任务"
+
+msgid "Removed from startup tabs."
+msgstr "已从启动标签页移除。"
+
+msgid "Rename"
+msgstr "重命名"
+
+msgid "Rename canceled."
+msgstr "已取消重命名。"
+
+msgid "Rename, move, copy, download, share or recycle these items together."
+msgstr "批量重命名、移动、复制、下载、分享，或移到回收站。"
+
+msgid "Renamed"
+msgstr "已重命名"
+
+msgid "Rename…"
+msgstr "重命名…"
+
+msgid "Renaming…"
+msgstr "正在重命名…"
+
+msgid "Repeat one"
+msgstr "单项循环"
+
+msgid "Replace with"
+msgstr "替换为"
+
+msgid "Requested saving {} selected items."
+msgstr "已请求保存所选的 {} 项。"
+
+msgid "Reset"
+msgstr "重置"
+
+msgid "Reset picture"
+msgstr "重置画面"
+
+msgid "Resolution"
+msgstr "分辨率"
+
+msgid "Restarting PikPak Rust…"
+msgstr "正在重启 PikPak Rust…"
+
+msgid "Restoration requested. Refresh the original folder after PikPak finishes processing."
+msgstr "已请求还原。PikPak 处理完毕后，请刷新原文件夹。"
+
+msgid "Restore"
+msgstr "还原"
+
+msgid "Restore from recycle bin?"
+msgstr "从回收站还原？"
+
+msgid "Restore history unavailable."
+msgstr "无法获取还原记录。"
+
+msgid "Restore selected…"
+msgstr "还原所选项目…"
+
+msgid "Restore {} items"
+msgstr "还原 {} 项"
+
+msgid "Restore {} items?"
+msgstr "还原 {} 项？"
+
+msgid "Results for “{}”"
+msgstr "“{}”的搜索结果"
+
+msgid "Resume"
+msgstr "继续观看"
+
+msgid "Resume queue"
+msgstr "继续队列"
+
+msgid "Resume unavailable"
+msgstr "无法继续播放"
+
+msgid "Resume unavailable on this stream"
+msgstr "此流媒体无法从上次位置继续播放"
+
+msgid "Resumed at {}"
+msgstr "从 {} 继续播放"
+
+msgid "Retry"
+msgstr "重试"
+
+msgid "Retry failed"
+msgstr "重试失败项目"
+
+msgid "Retry remaining"
+msgstr "重试剩余项目"
+
+msgid "Return to player"
+msgstr "返回播放器"
+
+msgid "Reverse date order"
+msgstr "反转日期排序"
+
+msgid "Revoke"
+msgstr "撤销"
+
+msgid "Revoke link"
+msgstr "撤销链接"
+
+msgid "Revoke share link?"
+msgstr "撤销分享链接？"
+
+msgid "Rotate clockwise"
+msgstr "顺时针旋转"
+
+msgid "Run in background"
+msgstr "在后台运行"
+
+msgid "Running"
+msgstr "进行中"
+
+msgid "Same content hash and size. All copies are shown together. Skipped files lack usable metadata."
+msgstr "内容哈希值和大小相同的文件会列在一起。数据不足的文件会跳过。"
+
+msgid "Save a share"
+msgstr "保存分享"
+
+msgid "Save a shared link"
+msgstr "保存分享链接"
+
+msgid "Save all"
+msgstr "全部保存"
+
+msgid "Save on this computer"
+msgstr "保存到此电脑"
+
+msgid "Save selected"
+msgstr "保存所选项目"
+
+msgid "Save selected ({})"
+msgstr "保存所选项目 ({})"
+
+msgid "Saved history"
+msgstr "保存记录"
+
+msgid "Saved privately on this device. Signing out clears this index."
+msgstr "索引只保存在此设备，退出登录后会清除。"
+
+msgid "Saved share history"
+msgstr "分享保存记录"
+
+msgid "Saved to Downloads. SHA-256 verified."
+msgstr "已保存至“下载”，SHA-256 验证成功。"
+
+msgid "Saving the share was requested. Refresh the destination folder after PikPak finishes processing."
+msgstr "已请求保存分享。PikPak 处理完毕后，请刷新目的地文件夹。"
+
+msgid "Scan cancelled · previous index kept · refresh needed."
+msgstr "已取消扫描，保留旧索引，请更新。"
+
+msgid "Scan cancelled."
+msgstr "已取消扫描。"
+
+msgid "Scan cancelled. Results use the last completed scan."
+msgstr "已取消扫描，现显示上次完成的扫描结果。"
+
+msgid "Scan file names, folders, stars, dates, sizes and content hashes. No file contents are downloaded.\nYou can close this window while the scan runs."
+msgstr "扫描文件名、文件夹、星标、日期、大小及内容哈希值，无需下载文件内容。\n扫描期间可以关闭此窗口。"
+
+msgid "Scanning My Drive…"
+msgstr "正在扫描我的网盘…"
+
+msgid "Scanning…  {} items  ·  {} folders checked"
+msgstr "正在扫描…  {} 项  ·  已检查 {} 个文件夹"
+
+msgid "Scheduled deletion: {}"
+msgstr "预定删除日期 {}"
+
+msgid "Search"
+msgstr "搜索"
+
+msgid "Search & filter"
+msgstr "搜索及筛选"
+
+msgid "Search My Drive"
+msgstr "搜索我的网盘"
+
+msgid "Search all files and folders"
+msgstr "搜索所有文件和文件夹"
+
+msgid "Search filters"
+msgstr "搜索筛选条件"
+
+msgid "Search indexed file and folder names"
+msgstr "搜索已索引的文件和文件夹名称"
+
+msgid "Search names in this folder and subfolders"
+msgstr "搜索此文件夹及子文件夹的项目"
+
+msgid "Search this folder"
+msgstr "搜索此文件夹"
+
+msgid "Search uses the last completed scan. Opening a result checks its location in My Drive."
+msgstr "搜索会使用上次完成的扫描结果。打开项目时会核对它在“我的网盘”中的位置。"
+
+msgid "Searching My Drive…"
+msgstr "正在搜索我的网盘…"
+
+msgid "Searching…"
+msgstr "搜索中…"
+
+msgid "Seek failed"
+msgstr "跳转失败"
+
+msgid "Seek timed out"
+msgstr "跳转超时"
+
+msgid "Seeking unavailable on this stream"
+msgstr "此流媒体无法跳转"
+
+msgid "Seeking {}…"
+msgstr "正在跳至 {}…"
+
+msgid "Seeking…"
+msgstr "跳转中…"
+
+msgid "Select a file or folder to preview it."
+msgstr "选择文件或文件夹以预览。"
+
+msgid "Select a regular directory."
+msgstr "请选择普通目录。"
+
+msgid "Select a valid item first."
+msgstr "请先选择有效项目。"
+
+msgid "Select an item first."
+msgstr "请先选择一项。"
+
+msgid "Select an item to preview it. Double-click or press Enter to open."
+msgstr "选择项目即可预览，双击或按 Enter 打开。"
+
+msgid "Select at least one item first."
+msgstr "请先选择至少一项。"
+
+msgid "Select at least two items to batch rename."
+msgstr "请选择至少两项以批量重命名。"
+
+msgid "Select files and choose Download, or use Upload to add local files."
+msgstr "选择文件后点击“下载”，或点击“上传”加入本地文件。"
+
+msgid "Select files or folders to save."
+msgstr "请选择要保存的文件或文件夹。"
+
+msgid "Select files to download."
+msgstr "请选择要下载的文件。"
+
+msgid "Select one item."
+msgstr "请选择一项。"
+
+msgid "Select shared items first."
+msgstr "请先选择分享项目。"
+
+msgid "Select the official PikPak CLI executable"
+msgstr "选择官方 PikPak CLI 可执行文件"
+
+msgid "Select {}"
+msgstr "选择“{}”"
+
+msgid "Selected local paths"
+msgstr "已选的本地路径"
+
+msgid "Sent to PikPak"
+msgstr "已发送至 PikPak"
+
+msgid "Set up the PikPak CLI"
+msgstr "设置 PikPak CLI"
+
+msgid "Settings"
+msgstr "设置"
+
+msgid "Share"
+msgstr "分享"
+
+msgid "Share link"
+msgstr "分享链接"
+
+msgid "Share link and passcode"
+msgstr "分享链接和提取码"
+
+msgid "Share link expiry"
+msgstr "分享链接有效期"
+
+msgid "Share passcode"
+msgstr "分享提取码"
+
+msgid "Share revoked."
+msgstr "已撤销分享。"
+
+msgid "Shared files"
+msgstr "分享的文件"
+
+msgid "Share…"
+msgstr "分享…"
+
+msgid "Show PikPak Rust"
+msgstr "显示 PikPak Rust"
+
+msgid "Show folders"
+msgstr "显示文件夹"
+
+msgid "Show in folder"
+msgstr "在文件夹中显示"
+
+msgid "Show player"
+msgstr "显示播放器"
+
+msgid "Show preview"
+msgstr "显示预览"
+
+msgid "Sign in to access your PikPak drive."
+msgstr "请先登录以访问 PikPak 网盘。"
+
+msgid "Sign in to browse your drive and play media."
+msgstr "登录以浏览网盘及播放媒体。"
+
+msgid "Sign in to connect your PikPak drive."
+msgstr "请登录以访问你的 PikPak 网盘。"
+
+msgid "Sign in with PikPak"
+msgstr "使用 PikPak 登录"
+
+msgid "Sign out"
+msgstr "退出登录"
+
+msgid "Sign out of PikPak?"
+msgstr "退出 PikPak 账号？"
+
+msgid "Signed out"
+msgstr "已退出登录"
+
+msgid "Size"
+msgstr "大小"
+
+msgid "Some files did not upload. Retry the same upload to resume from its checkpoints."
+msgstr "部分文件未能上传。请重试相同的上传操作，以便从中断处继续。"
+
+msgid "Sort by"
+msgstr "排序"
+
+msgid "Sort folders and files by name"
+msgstr "按名称排列文件夹和文件"
+
+msgid "Speed"
+msgstr "播放速度"
+
+msgid "Speed unavailable"
+msgstr "无法调整播放速度"
+
+msgid "Star"
+msgstr "添加星标"
+
+msgid "Star removed."
+msgstr "已移除星标。"
+
+msgid "Star this item in PikPak?"
+msgstr "要为此项添加星标吗？"
+
+msgid "Starred files"
+msgstr "星标文件"
+
+msgid "Starred files in the last scan"
+msgstr "上次扫描的星标文件"
+
+msgid "Stars from the last scan. Refresh the index after adding or removing stars."
+msgstr "显示上次扫描时的星标文件。添加或移除星标后，请更新索引。"
+
+msgid "Start"
+msgstr "起始"
+
+msgid "Start over"
+msgstr "从头播放"
+
+msgid "Starting number"
+msgstr "起始编号"
+
+msgid "Stop after item"
+msgstr "播完即停"
+
+msgid "Stopped"
+msgstr "已停止"
+
+msgid "Stream · {}"
+msgstr "在线播放 · {}"
+
+msgid "Streaming"
+msgstr "在线播放"
+
+msgid "Stretch to window"
+msgstr "拉伸至窗口大小"
+
+msgid "Subtitle"
+msgstr "字幕"
+
+msgid "Subtitle file exceeds 8 MiB."
+msgstr "字幕文件超过 8 MiB。"
+
+msgid "Subtitles"
+msgstr "字幕"
+
+msgid "Subtitles loaded"
+msgstr "已加载字幕"
+
+msgid "Subtitles off"
+msgstr "关闭字幕"
+
+msgid "Suffix"
+msgstr "后缀"
+
+msgid "Switching quality…"
+msgstr "正在切换画质…"
+
+msgid "Switching to {}…"
+msgstr "正在切换至 {}…"
+
+msgid "System tray unavailable"
+msgstr "系统托盘不可用"
+
+msgid "System tray unavailable. The window will stay open. Ubuntu needs an AppIndicator tray host."
+msgstr "系统托盘不可用，窗口会保持打开。Ubuntu 需要支持 AppIndicator 的系统托盘。"
+
+msgid "Task status unavailable."
+msgstr "无法获取任务状态。"
+
+msgid "Task status unavailable. Open Downloads to check it."
+msgstr "无法获取任务状态，请打开“下载任务”查看。"
+
+msgid "The app will restart after verification. Run it from a writable Applications folder."
+msgstr "验证后应用将重启。请从可写的“应用程序”文件夹启动。"
+
+msgid "The app will restart after verification. Ubuntu may ask for administrator approval."
+msgstr "验证后程序会重启。Ubuntu 可能要求管理员授权。"
+
+msgid "The app will restart in the same folder after verification. Close other copies first."
+msgstr "验证后程序会在原文件夹重启。请先关闭其他副本。"
+
+msgid "The download destination is unavailable."
+msgstr "下载位置不可用。"
+
+msgid "The downloaded file is incomplete. Retry the download."
+msgstr "下载文件不完整，请重试。"
+
+msgid "The downloaded file is missing or changed. Download it again."
+msgstr "下载文件已遗失或变更，请重新下载。"
+
+msgid "The file is no longer available."
+msgstr "文件已不可用。"
+
+msgid "The item moved or was removed. Refresh the local index."
+msgstr "项目已移动或被移除，请更新本地索引。"
+
+msgid "The official PikPak CLI was not found on this computer."
+msgstr "此电脑未安装官方 PikPak CLI。"
+
+msgid "The selected PikPak CLI does not have permission to run."
+msgstr "所选的 PikPak CLI 没有执行权限。"
+
+msgid "The share link contains an invalid share ID."
+msgstr "分享链接的分享 ID 无效。"
+
+msgid "The share password contains invalid characters."
+msgstr "分享提取码包含无效字符。"
+
+msgid "The update failed. Your previous version has been restored."
+msgstr "更新失败，已还原上一个版本。"
+
+msgid "The upload folder is too deeply nested."
+msgstr "上传文件夹的层级过多。"
+
+msgid "The upload path must be valid UTF-8."
+msgstr "上传路径必须使用有效的 UTF-8 编码。"
+
+msgid "These items are already in this folder."
+msgstr "这些项目已在此文件夹中。"
+
+msgid "These items are already in this folder. Choose another destination."
+msgstr "这些项目已在此文件夹，请选择其他位置。"
+
+msgid "This folder is empty"
+msgstr "此文件夹是空的"
+
+msgid "This folder is too large or deeply nested to download in one operation."
+msgstr "文件夹过大或层级过多，无法一次下载。"
+
+msgid "This folder will open in a tab at startup."
+msgstr "启动时会在标签页中打开此文件夹。"
+
+msgid "This item or destination is no longer available. Refresh and try again."
+msgstr "此项目或目的地已不可用，请刷新后再试。"
+
+msgid "This removes the task from PikPak and stops any remaining transfer. Files already saved stay in your drive."
+msgstr "此操作会从 PikPak 移除任务，并停止尚未完成的传输。已保存的文件会保留在网盘。"
+
+msgid "This upload is too large."
+msgstr "上传项目过大。"
+
+msgid "Timeline previews"
+msgstr "时间轴预览"
+
+msgid "To  {}"
+msgstr "发送到 {}"
+
+msgid "Too many existing downloads have the same name."
+msgstr "同名的下载文件过多。"
+
+msgid "Too many items have the same name."
+msgstr "同名项目过多。"
+
+msgid "Torrent metadata exceeds 16 MiB."
+msgstr "种子文件的元数据超过 16 MiB。"
+
+msgid "Transfer cancelled."
+msgstr "已取消传输。"
+
+msgid "Transfer interrupted. Retry this item."
+msgstr "传输中断，请重试此项目。"
+
+msgid "Transfers"
+msgstr "传输"
+
+msgid "Transfers are still queued. Wait for completion or cancel them here before closing."
+msgstr "仍有传输在队列中。关闭前请等待传输完成，或在此取消。"
+
+msgid "Transfers keep running when hidden. Speed and time appear when progress is available."
+msgstr "隐藏后传输会继续。获取进度后会显示速度及剩余时间。"
+
+msgid "Transfers · {}"
+msgstr "传输 · {}"
+
+msgid "Try again"
+msgstr "再试一次"
+
+msgid "Trying {}"
+msgstr "正在尝试 {}"
+
+msgid "Two items would have the same name."
+msgstr "两项将会同名。"
+
+msgid "Type"
+msgstr "类型"
+
+msgid "URL or magnet link"
+msgstr "网址或磁力链接"
+
+msgid "Unable to remove the saved index."
+msgstr "无法移除已保存的索引。"
+
+msgid "Unable to start playback. Press Play to retry."
+msgstr "无法开始播放。请点击“播放”重试。"
+
+msgid "Unchanged"
+msgstr "不变"
+
+msgid "Unmute (M)"
+msgstr "取消静音 (M)"
+
+msgid "Unpin folder"
+msgstr "取消固定文件夹"
+
+msgid "Unpin {}"
+msgstr "取消固定“{}”"
+
+msgid "Unstar"
+msgstr "移除星标"
+
+msgid "Untitled item"
+msgstr "未命名项目"
+
+msgid "Up next in {}s"
+msgstr "{} 秒后播放下一项"
+
+msgid "Update & restart"
+msgstr "更新并重启"
+
+msgid "Update failed. Check the installation folder and permissions, or use Show in folder."
+msgstr "更新失败。请检查安装文件夹及权限，或点击“在文件夹中显示”。"
+
+msgid "Update to {}"
+msgstr "更新至 {}"
+
+msgid "Upload"
+msgstr "上传"
+
+msgid "Upload submitted. Large files can take time to finish processing in PikPak."
+msgstr "已提交上传，PikPak 处理大型文件可能需要一段时间。"
+
+msgid "Upload to PikPak"
+msgstr "上传至 PikPak"
+
+msgid "Uploading"
+msgstr "上传中"
+
+msgid "Uploads cannot contain symbolic links."
+msgstr "上传项目不能包含符号链接。"
+
+msgid "Use Ctrl+click to select multiple items, or Shift+click to select a range."
+msgstr "按住 Ctrl 点击多项，或按住 Shift 选择连续范围。"
+
+msgid "Use this folder"
+msgstr "使用此文件夹"
+
+msgid "VIP status unavailable"
+msgstr "无法获取 VIP 状态"
+
+msgid "Verifying and installing the update…"
+msgstr "正在验证并安装更新…"
+
+msgid "Video"
+msgstr "视频"
+
+msgid "Video sizing"
+msgstr "画面大小"
+
+msgid "Videos"
+msgstr "视频"
+
+msgid "Videos and audio you start will appear here."
+msgstr "播放过的视频和音频会在这里显示。"
+
+msgid "View"
+msgstr "查看"
+
+msgid "View image"
+msgstr "查看图片"
+
+msgid "View release"
+msgstr "查看版本说明"
+
+msgid "View update"
+msgstr "查看更新"
+
+msgid "Volume"
+msgstr "音量"
+
+msgid "Volume {}%"
+msgstr "音量 {}%"
+
+msgid "Wait for the active transfer or cancel it before changing authorization."
+msgstr "变更授权前，请先等待传输完成或取消传输。"
+
+msgid "Waiting"
+msgstr "等待中"
+
+msgid "Waiting for upload progress from PikPak"
+msgstr "正在等待 PikPak 回报上传进度"
+
+msgid "Widen player"
+msgstr "加宽播放器"
+
+msgid "Working…"
+msgstr "处理中…"
+
+msgid "You can restore these items from the recycle bin before they expire."
+msgstr "这些项目过期前可从回收站还原。"
+
+msgid "You have the latest version."
+msgstr "你正在使用最新版本。"
+
+msgid "Your PikPak drive does not have enough free space."
+msgstr "你的 PikPak 网盘空间不足。"
+
+msgid "Zoom in"
+msgstr "放大"
+
+msgid "Zoom out"
+msgstr "缩小"
+
+msgid "copy"
+msgstr "复制"
+
+msgid "e.g. mp4, mkv"
+msgstr "例如 mp4、mkv"
+
+msgid "files"
+msgstr "个文件"
+
+msgid "https://…   or   magnet:?xt=…"
+msgstr "https://…   或   magnet:?xt=…"
+
+msgid "item"
+msgstr "项"
+
+msgid "items"
+msgstr "项"
+
+msgid "move"
+msgstr "移动"
+
+msgid "unlimited"
+msgstr "无限制"
+
+msgid "views"
+msgstr "次浏览"
+
+msgid "{:.1} of {:.1} MB  ·  {}%"
+msgstr "{:.1} / {:.1} MB  ·  {}%"
+
+msgid "{}\nPassword: {}"
+msgstr "{}\n提取码 {}"
+
+msgid "{}\n{}\nStorage: {} used of {}"
+msgstr "{}\n{}\n存储空间已用 {}，共 {}"
+
+msgid "{} Resolve the error, then retry. File management permission may need authorization from Account."
+msgstr "{} 请先处理错误再重试。你可能需要在“账号”中授权文件管理。"
+
+msgid "{} added. {} left for review. Only these lines will be retried."
+msgstr "已加入 {} 个，尚有 {} 个待确认。重试时只会提交这些行。"
+
+msgid "{} and {}"
+msgstr "{} 和 {}"
+
+msgid "{} changes. Review the preview before renaming."
+msgstr "共 {} 项变更。重命名前请先检查预览。"
+
+msgid "{} cloud downloads added."
+msgstr "已加入 {} 个云下载。"
+
+msgid "{} groups · {} extra · {} skipped"
+msgstr "{} 组 · 重复占用 {} · 已跳过 {} 项"
+
+msgid "{} item(s) ready to {}. Open a folder and press Ctrl+V to review."
+msgstr "已选 {} 项准备{}。请打开文件夹并按 Ctrl+V 确认。"
+
+msgid "{} items   ·   {}{}"
+msgstr "{} 项   ·   {}{}"
+
+msgid "{} items renamed. Completed items are skipped on retry."
+msgstr "已重命名 {} 项。重试时会跳过已完成的项目。"
+
+msgid "{} items, including {}"
+msgstr "{} 项，包括 {}"
+
+msgid "{} local items"
+msgstr "{} 个本地项目"
+
+msgid "{} matches"
+msgstr "{} 项相符结果"
+
+msgid "{} of {}"
+msgstr "{} / {}"
+
+msgid "{} saved · {} failed"
+msgstr "已保存 {} 项 · {} 项失败"
+
+msgid "{} selected"
+msgstr "已选 {} 项"
+
+msgid "{} unfinished   ·   {} complete   ·   {} failed"
+msgstr "未完成 {} 项   ·   已完成 {} 项   ·   失败 {} 项"
+
+msgid "{} unique"
+msgstr "{} 个不重复项目"
+
+msgid "{} · Previous index kept{}"
+msgstr "{} · 已保留旧索引{}"
+
+msgid "{} · {} · Saves to Downloads"
+msgstr "{} · {} · 保存至“下载”"
+
+msgid "{}h {}m left"
+msgstr "剩余 {} 小时 {} 分钟"
+
+msgid "{}m {}s left"
+msgstr "剩余 {} 分钟 {} 秒"
+
+msgid "{}s    {}"
+msgstr "{} 秒    {}"
+
+msgid "{}s left"
+msgstr "剩余 {} 秒"
+
+msgid "{}–{} of {}   ·   {}"
+msgstr "第 {}–{} 项，共 {} 项   ·   {}"
+
+msgid "−10s"
+msgstr "−10 秒"

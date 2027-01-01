@@ -20,7 +20,7 @@ impl CheckedCli {
                         } else {
                             "pikpak"
                         })),
-                "Choose the official pikpak executable."
+                tr!("Choose the official pikpak executable.")
             );
             cloud.binary = path.as_os_str().to_owned();
         }
@@ -44,7 +44,7 @@ impl Controller {
         self.background(move |cloud| {
             let (candidate, selected) = if browse {
                 let Some(path) = rfd::FileDialog::new()
-                    .set_title("Select the official PikPak CLI executable")
+                    .set_title(tr!("Select the official PikPak CLI executable"))
                     .pick_file()
                 else {
                     return Event::Setup(None);

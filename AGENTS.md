@@ -7,6 +7,7 @@ PikPak Rust is an unofficial desktop client for Ubuntu, macOS, and Windows. The 
 | Change | Start here |
 | --- | --- |
 | Startup and forwarding links to the running window | [main.rs](src/main.rs), [instance.rs](src/instance.rs), [instance_windows.rs](src/instance_windows.rs) |
+| Desktop language selection and translations | [i18n.rs](src/i18n.rs), [translation catalogs](i18n/), [build.rs](build.rs), [workspace.rs](src/workspace.rs) |
 | Private files and exclusive download publication | [platform.rs](src/platform.rs) |
 | CLI execution, sign-in, listings, and media URLs | [cloud.rs](src/cloud.rs) |
 | First launch, CLI selection, and version checks | [setup.rs](src/workspace/setup.rs), [updates.rs](src/workspace/updates.rs), [workspace.slint](ui/workspace.slint) |
@@ -58,6 +59,8 @@ The [desktop workflow](.github/workflows/desktop.yml) tests native x86-64 and AR
 Edit the app icon in [assets/pikpak.svg](assets/pikpak.svg). Run `bash packaging/icons.sh` with `rsvg-convert` and FFmpeg to regenerate the two PNGs and the Windows ICO.
 
 English is the default for user documentation. Keep [README.md](README.md), [README.zh-Hant.md](README.zh-Hant.md), and [README.zh-Hans.md](README.zh-Hans.md) in sync. Update the [English](docs/guide.md), [Traditional Chinese](docs/guide.zh-Hant.md), and [Simplified Chinese](docs/guide.zh-Hans.md) guides together. Keep UI labels as they appear in the app and check all language links after renaming a file or heading.
+
+Use `@tr("...")` for Slint interface text and `tr!("...")` for Rust messages. Keep the English source and placeholders in both `i18n/zh-Hant/LC_MESSAGES/pikpak-rust.po` and `i18n/zh-Hans/LC_MESSAGES/pikpak-rust.po`. Translate display labels only. Keep file and folder names, CLI arguments, state codes and user content intact. Check language switching before sign-in and in **About**, then restart with the same disposable profile.
 
 ## Desktop packages
 

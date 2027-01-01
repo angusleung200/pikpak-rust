@@ -89,7 +89,7 @@ pub struct PermissionRequired;
 
 impl fmt::Display for PermissionRequired {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("PikPak needs permission to manage files, cloud downloads, and shares. Authorize management to continue.")
+        formatter.write_str(tr!("PikPak needs permission to manage files, cloud downloads, and shares. Authorize management to continue."))
     }
 }
 
@@ -123,11 +123,11 @@ impl Cloud {
     pub fn account_summary(&self) -> Result<String> {
         let data: Value = self.json(vec!["auth".into(), "status".into()])?;
         if data["logged_in"].as_bool() != Some(true) {
-            return Ok("Signed out".into());
+            return Ok(tr!("Signed out").into());
         }
         let name = text(&data["name"]);
         let name = if name.is_empty() {
-            "PikPak account".into()
+            tr!("PikPak account").into()
         } else {
             name
         };
@@ -136,24 +136,30 @@ impl Cloud {
         let vip_label = vip_label
             .iter()
             .filter(|s| !s.is_empty())
-            .cloned()
+            .map(|s| crate::i18n::service_label(s))
             .collect::<Vec<_>>()
             .join(" · ");
         let vip_label = if vip_label.is_empty() {
-            "VIP status unavailable".into()
+            tr!("VIP status unavailable").into()
         } else {
             vip_label
         };
         let storage = &data["storage"];
         let used = storage_label(&storage["used"]);
         let total = if storage["is_unlimited"].as_bool() == Some(true) {
-            "unlimited".into()
+            tr!("unlimited").into()
         } else {
             storage_label(&storage["total"])
         };
-        let mut summary = format!("{name}\n{vip_label}\nStorage: {used} used of {total}");
+        let mut summary = tr!(
+            "{}\n{}\nStorage: {} used of {}",
+            name,
+            vip_label,
+            used,
+            total
+        );
         if !storage["in_trash"].is_null() {
-            summary.push_str(&format!(
+            summary.push_str(&tr!(
                 "\nIn recycle bin: {}",
                 storage_label(&storage["in_trash"])
             ));
@@ -161,7 +167,7 @@ impl Cloud {
         if let Some(expiry) = vip["expire_time"].as_str().and_then(|s| s.get(..10))
             && expiry.bytes().all(|b| b.is_ascii_digit() || b == b'-')
         {
-            summary.push_str(&format!("\nMembership expires: {expiry}"));
+            summary.push_str(&tr!("\nMembership expires: {}", expiry));
         }
         Ok(summary)
     }
@@ -192,7 +198,7 @@ impl Cloud {
             ensure!(
                 section == Section::Tasks
                     && matches!(phase, "pending" | "running" | "error" | "complete"),
-                "Choose a valid task phase."
+                tr!("Choose a valid task phase.")
             );
             args.push(format!("--phase={phase}"));
         }
@@ -211,7 +217,7 @@ impl Cloud {
                         "--".into(),
                         name,
                     ],
-                    "Folder created.",
+                    tr!("Folder created."),
                 )
             }
             Action::Rename { id, name } => {
@@ -219,7 +225,7 @@ impl Cloud {
                 cloud_name(&name)?;
                 (
                     vec!["rename".into(), "--".into(), id, name],
-                    "Item renamed.",
+                    tr!("Item renamed."),
                 )
             }
             Action::Move { ids, parent } => return self.relocate(ids, parent, false),
@@ -233,16 +239,18 @@ impl Cloud {
                         id,
                     ],
                     if enabled {
-                        "Item starred."
+                        tr!("Item starred.")
                     } else {
-                        "Star removed."
+                        tr!("Star removed.")
                     },
                 )
             }
-            Action::Trash(ids) => (batch(&["rm"], ids)?, "Items moved to the trash."),
+            Action::Trash(ids) => (batch(&["rm"], ids)?, tr!("Items moved to the trash.")),
             Action::Restore(ids) => (
                 batch(&["trash", "restore"], ids)?,
-                "Restoration requested. Refresh the original folder after PikPak finishes processing.",
+                tr!(
+                    "Restoration requested. Refresh the original folder after PikPak finishes processing."
+                ),
             ),
             Action::AddTask { url, parent } => {
                 task_url(&url)?;
@@ -254,16 +262,16 @@ impl Cloud {
                         "--".into(),
                         url,
                     ],
-                    "Cloud download added.",
+                    tr!("Cloud download added."),
                 )
             }
             Action::CancelTasks(ids) => (
                 batch(&["task", "rm"], ids)?,
-                "Cloud download tasks removed. Existing files were kept.",
+                tr!("Cloud download tasks removed. Existing files were kept."),
             ),
             Action::CancelTask(id) => (
                 batch(&["task", "rm"], vec![id])?,
-                "Cloud download task removed. Existing files were kept.",
+                tr!("Cloud download task removed. Existing files were kept."),
             ),
             Action::CreateShare {
                 ids,
@@ -272,7 +280,7 @@ impl Cloud {
             } => {
                 ensure!(
                     days == -1 || days > 0,
-                    "Choose a positive expiration in days, or -1 for no expiration."
+                    tr!("Choose a positive expiration in days, or -1 for no expiration.")
                 );
                 let mut args = vec![
                     "share".into(),
@@ -284,26 +292,28 @@ impl Cloud {
                 }
                 args.extend(batch(&[], ids)?);
                 let bytes = self.execute(&args, Duration::from_secs(120), true)?;
-                let data: Value = serde_json::from_slice(&bytes).map_err(|_| anyhow!("PikPak created the share but returned an unreadable response. Check My Shares before creating another."))?;
+                let data: Value = serde_json::from_slice(&bytes).map_err(|_| anyhow!(tr!("PikPak created the share but returned an unreadable response. Check My Shares before creating another.")))?;
                 let url = data["share_url"]
                     .as_str()
                     .and_then(https_url)
                     .ok_or_else(|| {
-                        anyhow!(
+                        anyhow!(tr!(
                             "PikPak created the share but returned no valid link. Check My Shares."
-                        )
+                        ))
                     })?;
                 let code = text(&data["pass_code"]);
                 if protected && code.is_empty() {
-                    bail!("PikPak created the share but returned no password. Check My Shares.");
+                    bail!(tr!(
+                        "PikPak created the share but returned no password. Check My Shares."
+                    ));
                 }
                 return Ok(if code.is_empty() {
                     url.to_string()
                 } else {
-                    format!("{url}\nPassword: {code}")
+                    tr!("{}\nPassword: {}", url, code)
                 });
             }
-            Action::RevokeShare(id) => (batch(&["share", "rm"], vec![id])?, "Share revoked."),
+            Action::RevokeShare(id) => (batch(&["share", "rm"], vec![id])?, tr!("Share revoked.")),
             Action::SaveShare {
                 link,
                 password,
@@ -312,7 +322,7 @@ impl Cloud {
                 let id = share_id(&link)?;
                 ensure!(
                     !password.chars().any(char::is_control),
-                    "The share password contains invalid characters."
+                    tr!("The share password contains invalid characters.")
                 );
                 (
                     vec![
@@ -323,21 +333,23 @@ impl Cloud {
                         "--".into(),
                         id,
                     ],
-                    "Saving the share was requested. Refresh the destination folder after PikPak finishes processing.",
+                    tr!(
+                        "Saving the share was requested. Refresh the destination folder after PikPak finishes processing."
+                    ),
                 )
             }
             action @ Action::Upload { .. } => {
                 self.transfer(&action, &TransferControl::default(), |_, _| {})?;
-                return Ok(
+                return Ok(tr!(
                     "Upload submitted. Large files can take time to finish processing in PikPak."
-                        .into(),
-                );
+                )
+                .into());
             }
             action @ Action::Download { .. } => {
                 let path = self
                     .transfer(&action, &TransferControl::default(), |_, _| {})?
-                    .ok_or_else(|| anyhow!("The download destination is unavailable."))?;
-                return Ok(format!("Downloaded to {}", path.display()));
+                    .ok_or_else(|| anyhow!(tr!("The download destination is unavailable.")))?;
+                return Ok(tr!("Downloaded to {}", path.display()));
             }
         };
         self.execute(&args, Duration::from_secs(120), true)?;
@@ -349,9 +361,9 @@ impl Cloud {
         args.push(parent);
         self.execute(&args, Duration::from_secs(120), true)?;
         Ok(if copy {
-            "Copy requested."
+            tr!("Copy requested.")
         } else {
-            "Move requested."
+            tr!("Move requested.")
         }
         .into())
     }
@@ -377,7 +389,7 @@ impl Cloud {
                     format!("--checkpoint={}", checkpoint.display()),
                     "--".into(),
                     path.to_str()
-                        .ok_or_else(|| anyhow!("The upload path must be valid UTF-8."))?
+                        .ok_or_else(|| anyhow!(tr!("The upload path must be valid UTF-8.")))?
                         .into(),
                 ];
                 let bytes = self.execute_transfer(&args, control, &|done, reported_total| {
@@ -389,7 +401,9 @@ impl Cloud {
                 if let Some(data) = transfer::json_result(&bytes) {
                     ensure!(
                         number(&data["failed"]).unwrap_or(0.0) == 0.0,
-                        "Some files did not upload. Retry the same upload to resume from its checkpoints."
+                        tr!(
+                            "Some files did not upload. Retry the same upload to resume from its checkpoints."
+                        )
                     );
                 }
                 control.checkpoint()?;
@@ -399,7 +413,7 @@ impl Cloud {
             Action::Download { item, directory } => self
                 .download_tree(item, directory, control, &progress)
                 .map(Some),
-            _ => bail!("Choose an upload or download to transfer."),
+            _ => bail!(tr!("Choose an upload or download to transfer.")),
         }
     }
 
@@ -459,19 +473,21 @@ impl Cloud {
         state.control.checkpoint()?;
         ensure!(
             depth <= 128 && state.count < 100_000,
-            "This folder is too large or deeply nested to download in one operation."
+            tr!("This folder is too large or deeply nested to download in one operation.")
         );
         identifier(&item.id)?;
         local_name(&item.name)?;
         ensure!(
             state.seen.insert(item.id.clone()),
-            "PikPak returned a repeated item while downloading. Refresh the folder and try again."
+            tr!(
+                "PikPak returned a repeated item while downloading. Refresh the folder and try again."
+            )
         );
         state.count += 1;
         if item.kind != Kind::Folder {
             let parent = output
                 .parent()
-                .ok_or_else(|| anyhow!("Invalid download path."))?;
+                .ok_or_else(|| anyhow!(tr!("Invalid download path.")))?;
             let transfer = Staging::create(parent)?;
             let downloaded = transfer.path.join("payload");
             let args = vec![
@@ -500,21 +516,21 @@ impl Cloud {
             })?;
             state.control.checkpoint()?;
             let metadata = fs::symlink_metadata(&downloaded)
-                .context("PikPak did not produce the downloaded file")?;
+                .context(tr!("PikPak did not produce the downloaded file"))?;
             ensure!(
                 metadata.is_file(),
-                "PikPak did not produce a regular downloaded file."
+                tr!("PikPak did not produce a regular downloaded file.")
             );
             if let Some(bytes) = item.bytes {
                 ensure!(
                     metadata.len() == bytes,
-                    "The downloaded file is incomplete. Retry the download."
+                    tr!("The downloaded file is incomplete. Retry the download.")
                 );
             }
             let name = output
                 .file_name()
                 .and_then(|name| name.to_str())
-                .ok_or_else(|| anyhow!("Invalid download filename."))?;
+                .ok_or_else(|| anyhow!(tr!("Invalid download filename.")))?;
             publish(&downloaded, parent, name, false)?;
             state.transferred = state.transferred.saturating_add(metadata.len());
             (state.progress)(state.transferred);
@@ -537,7 +553,7 @@ impl Cloud {
             }
             ensure!(
                 cursors.insert(page.next.clone()),
-                "PikPak repeated a folder page while downloading. Try again."
+                tr!("PikPak repeated a folder page while downloading. Try again.")
             );
             cursor = page.next;
         }
@@ -548,7 +564,7 @@ impl Cloud {
 fn identifier(id: &str) -> Result<()> {
     ensure!(
         !id.trim().is_empty() && !id.chars().any(char::is_control),
-        "Select a valid item first."
+        tr!("Select a valid item first.")
     );
     Ok(())
 }
@@ -556,7 +572,7 @@ fn identifier(id: &str) -> Result<()> {
 fn cloud_name(name: &str) -> Result<()> {
     ensure!(
         !name.trim().is_empty() && name.len() <= 255 && !name.chars().any(char::is_control),
-        "Enter a name between 1 and 255 bytes without control characters."
+        tr!("Enter a name between 1 and 255 bytes without control characters.")
     );
     Ok(())
 }
@@ -567,13 +583,13 @@ fn local_name(name: &str) -> Result<()> {
     crate::platform::validate_filename(name)?;
     ensure!(
         name != "." && name != ".." && !name.contains(['/', '\\']),
-        "A cloud item has a name that cannot be downloaded safely."
+        tr!("A cloud item has a name that cannot be downloaded safely.")
     );
     Ok(())
 }
 
 fn batch(command: &[&str], ids: Vec<String>) -> Result<Vec<String>> {
-    ensure!(!ids.is_empty(), "Select at least one item first.");
+    ensure!(!ids.is_empty(), tr!("Select at least one item first."));
     let mut args: Vec<String> = command.iter().map(|s| (*s).into()).collect();
     args.push("--".into());
     for id in ids {
@@ -590,7 +606,7 @@ pub(crate) fn incoming_magnet(value: &str) -> Result<String> {
             && link
                 .get(..8)
                 .is_some_and(|s| s.eq_ignore_ascii_case("magnet:?")),
-        "Expected a magnet link."
+        tr!("Expected a magnet link.")
     );
     task_url(link)?;
     Ok(link.to_owned())
@@ -599,10 +615,10 @@ pub(crate) fn incoming_magnet(value: &str) -> Result<String> {
 pub(crate) fn task_url(value: &str) -> Result<()> {
     ensure!(
         !value.chars().any(char::is_control),
-        "Enter a valid HTTP, HTTPS, or magnet link."
+        tr!("Enter a valid HTTP, HTTPS, or magnet link.")
     );
-    let url =
-        Url::parse(value).map_err(|_| anyhow!("Enter a valid HTTP, HTTPS, or magnet link."))?;
+    let url = Url::parse(value)
+        .map_err(|_| anyhow!(tr!("Enter a valid HTTP, HTTPS, or magnet link.")))?;
     let allowed = match url.scheme() {
         "http" | "https" => {
             url.host().is_some() && url.username().is_empty() && url.password().is_none()
@@ -612,7 +628,7 @@ pub(crate) fn task_url(value: &str) -> Result<()> {
     };
     ensure!(
         allowed,
-        "Enter a valid HTTP, HTTPS, or magnet link without embedded credentials."
+        tr!("Enter a valid HTTP, HTTPS, or magnet link without embedded credentials.")
     );
     Ok(())
 }
@@ -658,11 +674,12 @@ fn share_id(value: &str) -> Result<String> {
     if valid_id(value) {
         return Ok(value.into());
     }
-    let url = https_url(value).ok_or_else(|| anyhow!("Enter a PikPak share link or share ID."))?;
+    let url =
+        https_url(value).ok_or_else(|| anyhow!(tr!("Enter a PikPak share link or share ID.")))?;
     let host = url.host_str().unwrap_or("");
     ensure!(
         host == "mypikpak.com" || host.ends_with(".mypikpak.com"),
-        "Enter a share link from mypikpak.com."
+        tr!("Enter a share link from mypikpak.com.")
     );
     let segments = url
         .path_segments()
@@ -670,9 +687,14 @@ fn share_id(value: &str) -> Result<String> {
         .unwrap_or_default();
     let id = match segments.as_slice() {
         ["s", id] | ["s", id, ""] => *id,
-        _ => bail!("Enter a PikPak link in the form https://mypikpak.com/s/shareID."),
+        _ => bail!(tr!(
+            "Enter a PikPak link in the form https://mypikpak.com/s/shareID."
+        )),
     };
-    ensure!(valid_id(id), "The share link contains an invalid share ID.");
+    ensure!(
+        valid_id(id),
+        tr!("The share link contains an invalid share ID.")
+    );
     Ok(id.into())
 }
 
@@ -724,8 +746,8 @@ fn normalize_records(section: Section, data: &Value, cursor: &str) -> Result<Rec
         Some(Value::Null) => &empty,
         Some(value) => value
             .as_array()
-            .ok_or_else(|| anyhow!("PikPak returned an unexpected listing response."))?,
-        None => bail!("PikPak returned an unexpected listing response."),
+            .ok_or_else(|| anyhow!(tr!("PikPak returned an unexpected listing response.")))?,
+        None => bail!(tr!("PikPak returned an unexpected listing response.")),
     };
     let mut rows = Vec::new();
     for item in items {
@@ -747,13 +769,14 @@ fn normalize_records(section: Section, data: &Value, cursor: &str) -> Result<Rec
             }],
         );
         let title = if title.is_empty() {
-            "Untitled item".into()
+            tr!("Untitled item").into()
         } else {
             title
         };
         let status = text(&item["status"]);
         let running = section == Section::Tasks
             && matches!(status.to_ascii_lowercase().as_str(), "running" | "pending");
+        let status = crate::i18n::service_label(&status).to_owned();
         let progress = (section == Section::Tasks)
             .then(|| number(&item["progress"]).map(|n| (n / 100.0).clamp(0.0, 1.0) as f32))
             .flatten();
@@ -771,10 +794,14 @@ fn normalize_records(section: Section, data: &Value, cursor: &str) -> Result<Rec
             .collect::<Vec<_>>()
             .join(" · "),
             Section::Trash => {
-                let mut parts = vec![text(&item["kind"]), text(&item["size"])];
+                let kind = text(&item["kind"]);
+                let mut parts = vec![
+                    crate::i18n::service_label(&kind).to_owned(),
+                    text(&item["size"]),
+                ];
                 let expires = text(&item["delete_time"]);
                 if !expires.is_empty() {
-                    parts.push(format!("Scheduled deletion: {expires}"));
+                    parts.push(tr!("Scheduled deletion: {}", expires));
                 }
                 parts
                     .into_iter()
@@ -784,7 +811,7 @@ fn normalize_records(section: Section, data: &Value, cursor: &str) -> Result<Rec
             }
             Section::Shares => {
                 let mut parts = vec![status];
-                for (field, label) in [("files", "files"), ("views", "views")] {
+                for (field, label) in [("files", tr!("files")), ("views", tr!("views"))] {
                     let value = text(&item[field]);
                     if !value.is_empty() {
                         parts.push(format!("{value} {label}"));
@@ -792,7 +819,7 @@ fn normalize_records(section: Section, data: &Value, cursor: &str) -> Result<Rec
                 }
                 let expires = text(&item["expiration"]);
                 if !expires.is_empty() {
-                    parts.push(format!("Expires: {expires}"));
+                    parts.push(tr!("Expires: {}", expires));
                 }
                 parts
                     .into_iter()
@@ -837,7 +864,7 @@ impl Staging {
                 Err(error) => return Err(error.into()),
             }
         }
-        bail!("Could not create a private download folder.")
+        bail!(tr!("Could not create a private download folder."))
     }
 }
 
@@ -871,7 +898,7 @@ fn unused_child(parent: &Path, name: &str, folder: bool) -> Result<PathBuf> {
             Ok(_) => {}
         }
     }
-    bail!("Too many items have the same name.")
+    bail!(tr!("Too many items have the same name."))
 }
 
 fn publish(source: &Path, parent: &Path, name: &str, folder: bool) -> Result<String> {
@@ -881,12 +908,13 @@ fn publish(source: &Path, parent: &Path, name: &str, folder: bool) -> Result<Str
             Ok(()) => return Ok(name),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(error) => {
-                return Err(error)
-                    .context("Could not finish the download without replacing existing data");
+                return Err(error).context(tr!(
+                    "Could not finish the download without replacing existing data"
+                ));
             }
         }
     }
-    bail!("Too many existing downloads have the same name.")
+    bail!(tr!("Too many existing downloads have the same name."))
 }
 
 // These tests drive the Linux Bash fixture, which uses flock and Unix paths.

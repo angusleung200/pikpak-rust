@@ -20,6 +20,12 @@ If you download from [GitHub Releases](https://github.com/angusleung200/pikpak-r
 
 To check your download, compare its SHA-256 hash with the line for that filename in `SHA256SUMS` from the same release. Follow the [installation and sign-in steps](../README.md#quick-start).
 
+## Change the app language
+
+PikPak Rust opens in English by default. On the sign-in screen, use **Language** in the upper right. After signing in, select the ⓘ button in the top bar to open **About**. Choose **English**, **繁體中文** or **简体中文**. You can switch while browsing or playing a video.
+
+The setting is saved locally in `view.json`. Changing it keeps filenames, search text and subtitle content intact. If you see squares instead of Chinese characters on Ubuntu, install the `fonts-noto-cjk` package.
+
 ## Check for updates
 
 **First upgrade from an older release.** On v0.15.0, choose **Download update** and complete the existing installer steps once. On v0.14.0 or earlier, [download the current package](https://angusleung200.github.io/pikpak-rust/). Automatic installation starts with the next update after you install v0.16.0.
@@ -271,6 +277,8 @@ For a local build, replace `pikpak-rust` in the Ubuntu command with `./target/re
 The app uses `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` when set to absolute paths. The user installer respects `XDG_DATA_HOME`. Treat the profile and preview cache as private when reporting bugs.
 
 ## Version notes
+
+Version 0.17.0 adds English, Traditional Chinese and Simplified Chinese to the desktop app. [Change the app language](#change-the-app-language) without restarting.
 
 Version 0.16.0 adds automatic installation and restart after you choose **Update & restart**.
 

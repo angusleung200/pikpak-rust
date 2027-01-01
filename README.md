@@ -51,6 +51,8 @@ For another version or its `SHA256SUMS` file, open [GitHub Releases](https://git
 
 ### First launch
 
+Choose **English**, **繁體中文** or **简体中文** from **Language** on the sign-in screen. After signing in, open **About** with the ⓘ button in the top bar. The language changes immediately and is saved on this computer.
+
 Open **PikPak Rust**. On Windows, run `pikpak-rust.exe` from the extracted folder.
 
 1. Choose **Sign in with PikPak**. Approve read access in your browser.

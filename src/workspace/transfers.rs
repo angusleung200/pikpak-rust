@@ -92,11 +92,11 @@ impl Meter {
             if let Some(total) = self.total.filter(|&t| t > self.bytes) {
                 let left = (total - self.bytes).div_ceil(self.rate);
                 parts.push(if left >= 3600 {
-                    format!("{}h {}m left", left / 3600, left / 60 % 60)
+                    tr!("{}h {}m left", left / 3600, left / 60 % 60)
                 } else if left >= 60 {
-                    format!("{}m {}s left", left / 60, left % 60)
+                    tr!("{}m {}s left", left / 60, left % 60)
                 } else {
-                    format!("{left}s left")
+                    tr!("{}s left", left)
                 });
             }
         }
@@ -136,11 +136,11 @@ impl Running {
             Ok(Ok(path)) => Some(State::Done(path)),
             Ok(Err(_)) if self.control.cancelled() => Some(State::Cancelled),
             Ok(Err(e)) if e.is::<PermissionRequired>() => Some(State::Failed(
-                "Authorize file management in Account, then retry.".into(),
+                tr!("Authorize file management in Account, then retry.").into(),
             )),
             Ok(Err(e)) => Some(State::Failed(e.to_string())),
             Err(mpsc::TryRecvError::Disconnected) => Some(State::Failed(
-                "Transfer interrupted. Retry this item.".into(),
+                tr!("Transfer interrupted. Retry this item.").into(),
             )),
             Err(mpsc::TryRecvError::Empty) => {
                 if let Ok(value) = self.progress.try_lock() {
@@ -175,26 +175,30 @@ impl Job {
                     .into_owned(),
                 self.destination
                     .as_ref()
-                    .map_or("My Drive", |t| t.name.as_str())
+                    .map_or(tr!("My Drive"), Entry::display_name)
                     .to_owned(),
                 true,
             ),
             _ => unreachable!(),
         };
         let (status, info, progress) = match &self.state {
-            State::Queued => (if paused { "Paused" } else { "Queued" }, String::new(), -1.),
+            State::Queued => (
+                if paused { tr!("Paused") } else { tr!("Queued") },
+                String::new(),
+                -1.,
+            ),
             State::Running(r) => (
                 if r.control.cancelled() {
-                    "Cancelling"
+                    tr!("Cancelling")
                 } else if paused {
-                    "Paused"
+                    tr!("Paused")
                 } else if upload {
-                    "Uploading"
+                    tr!("Uploading")
                 } else {
-                    "Downloading"
+                    tr!("Downloading")
                 },
                 if upload && r.meter.bytes == 0 {
-                    "Waiting for upload progress from PikPak".into()
+                    tr!("Waiting for upload progress from PikPak").into()
                 } else {
                     r.meter.label()
                 },
@@ -205,13 +209,13 @@ impl Job {
                 },
             ),
             State::Done(path) => (
-                "Complete",
+                tr!("Complete"),
                 path.as_ref()
-                    .map_or_else(|| "Sent to PikPak".into(), |p| p.display().to_string()),
+                    .map_or_else(|| tr!("Sent to PikPak").into(), |p| p.display().to_string()),
                 1.,
             ),
-            State::Failed(error) => ("Failed", error.clone(), -1.),
-            State::Cancelled => ("Cancelled", String::new(), -1.),
+            State::Failed(error) => (tr!("Failed"), error.clone(), -1.),
+            State::Cancelled => (tr!("Cancelled"), String::new(), -1.),
         };
         TransferItem {
             id: self.id,
@@ -327,8 +331,10 @@ impl Queue {
             self.opener = None;
             if !ok {
                 app.global::<Transfers>().set_message(
-                    "Could not open the saved path. Check the file and its default application."
-                        .into(),
+                    tr!(
+                        "Could not open the saved path. Check the file and its default application."
+                    )
+                    .into(),
                 );
             }
         }
@@ -452,11 +458,11 @@ fn open_download(path: &Path, folder: bool) -> Result<()> {
     let meta = std::fs::symlink_metadata(target)?;
     anyhow::ensure!(
         !crate::platform::is_link(&meta) && (meta.is_file() || meta.is_dir()),
-        "Invalid destination"
+        tr!("Invalid destination")
     );
     anyhow::ensure!(
         meta.is_dir() || direct_open(target),
-        "Open the containing folder instead"
+        tr!("Open the containing folder instead")
     );
     gio::AppInfo::launch_default_for_uri(
         &gio::File::for_path(target).uri(),
@@ -490,7 +496,7 @@ impl Controller {
         }
         self.show_transfers(app);
         app.global::<Transfers>().set_message(
-            "Transfers are still queued. Wait for completion or cancel them here before closing."
+            tr!("Transfers are still queued. Wait for completion or cancel them here before closing.")
                 .into(),
         );
         true

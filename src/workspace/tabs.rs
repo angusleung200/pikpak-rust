@@ -361,10 +361,13 @@ impl Controller {
         let id = &self.location.folder;
         if let Some(pos) = self.library.tab_pins.iter().position(|e| &e.id == id) {
             self.library.tab_pins.remove(pos);
-            self.notice(app, "Removed from startup tabs.".into());
+            self.notice(app, tr!("Removed from startup tabs.").into());
         } else if let Some(folder) = self.folders.get(id) {
             self.library.tab_pins.push(folder.item.clone());
-            self.notice(app, "This folder will open in a tab at startup.".into());
+            self.notice(
+                app,
+                tr!("This folder will open in a tab at startup.").into(),
+            );
         } else {
             return;
         }
@@ -391,8 +394,19 @@ impl Controller {
                 .slots
                 .iter()
                 .map(|slot| {
-                    slot.as_ref()
-                        .map_or_else(|| title.clone(), |v| v.title.as_str().into())
+                    slot.as_ref().map_or_else(
+                        || title.clone(),
+                        |v| {
+                            let location = &v.visit.location;
+                            if !location.query.is_empty() {
+                                tr!("Results for “{}”", location.query).into()
+                            } else if location.folder.is_empty() {
+                                tr!("My Drive").into()
+                            } else {
+                                v.title.as_str().into()
+                            }
+                        },
+                    )
                 })
                 .collect(),
         ));

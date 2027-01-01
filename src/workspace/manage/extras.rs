@@ -33,7 +33,7 @@ impl Watch {
         if more {
             return None;
         }
-        task.name = format!("{saved} saved · {failed} failed");
+        task.name = tr!("{} saved · {} failed", saved, failed);
         task.file_id.clear();
         task.message.clear();
         task.status = if saved > 0 { "Complete" } else { "Failed" }.into();
@@ -83,7 +83,7 @@ impl Controller {
         let ui = app.global::<Tools>();
         let batch = Batch::parse(&ui.get_value());
         if !batch.can_submit() {
-            ui.set_error("Fix invalid lines before adding downloads.".into());
+            ui.set_error(tr!("Fix invalid lines before adding downloads.").into());
             return;
         }
         let parent = self
@@ -93,7 +93,7 @@ impl Controller {
             .map(|t| t.id.clone())
             .unwrap_or_default();
         ui.set_working(true);
-        ui.set_note(format!("Adding {} downloads…", batch.links.len()).into());
+        ui.set_note(tr!("Adding {} downloads…", batch.links.len()).into());
         self.background(move |cloud| {
             Event::Manage(Update::Extra(Reply::Added(
                 cloud.add_batch(batch.links, &parent),
@@ -133,7 +133,7 @@ impl Controller {
     pub(in crate::workspace) fn recent(&mut self, app: &Workspace, index: i32) {
         if let Some(entry) = self.library.recent.get(index as usize).cloned() {
             app.global::<Tools>()
-                .set_save_to(entry.name.as_str().into());
+                .set_save_to(entry.display_name().into());
             self.manager.target = Some(entry);
         }
     }
@@ -151,8 +151,8 @@ impl Controller {
                         row(
                             s.entry.id.clone(),
                             s.entry.name.clone(),
-                            format!("{} of {}", text_time(s.position), text_time(s.duration)),
-                            "Continue",
+                            tr!("{} of {}", text_time(s.position), text_time(s.duration)),
+                            tr!("Continue"),
                             s.position / s.duration,
                         )
                     })
@@ -179,7 +179,7 @@ impl Controller {
                 ui.set_subject(
                     path.last()
                         .map(|p| p.1.as_str())
-                        .unwrap_or("Shared files")
+                        .unwrap_or(tr!("Shared files"))
                         .into(),
                 );
                 let parent = path.last().map(|p| p.0.clone()).unwrap_or_default();
@@ -212,7 +212,7 @@ impl Controller {
             .cloned()
             .collect::<Vec<_>>();
         if ids.is_empty() {
-            ui.set_error("Select files or folders to save.".into());
+            ui.set_error(tr!("Select files or folders to save.").into());
             return;
         }
         let link = ui.get_value().to_string();
@@ -234,7 +234,7 @@ impl Controller {
 
     fn share_summary(&self, ui: &Tools) {
         ui.set_pick_count(self.manager.extra.picked.len() as i32);
-        ui.set_action(format!("Save selected ({})", self.manager.extra.picked.len()).into());
+        ui.set_action(tr!("Save selected ({})", self.manager.extra.picked.len()).into());
     }
     pub(in crate::workspace) fn toggle_shared(&mut self, app: &Workspace, id: String) {
         let ui = app.global::<Tools>();
@@ -341,7 +341,7 @@ impl Controller {
         if task.file_id.is_empty() {
             self.notice(
                 app,
-                "PikPak did not return a file. Refresh the destination folder.".into(),
+                tr!("PikPak did not return a file. Refresh the destination folder.").into(),
             );
             return;
         }
@@ -379,17 +379,17 @@ impl Controller {
             && let Some((task, folder)) = self.manager.extra.ready.pop_front()
         {
             let message = if task.success() {
-                format!("Download complete · {}", task.name)
+                tr!("Download complete · {}", task.name)
             } else {
-                format!("Download failed · {}  {}", task.name, task.message)
+                tr!("Download failed · {}  {}", task.name, task.message)
             };
             self.notice(app, message);
             if task.success() {
                 app.set_notice_action(
                     if task.file_id.is_empty() {
-                        "Open folder"
+                        tr!("Open folder")
                     } else {
-                        "Open"
+                        tr!("Open")
                     }
                     .into(),
                 );
@@ -417,7 +417,7 @@ impl Controller {
                                 .into(),
                         );
                         ui.set_error("".into());
-                        ui.set_note("Converted locally to Magnet. Review the links and trackers before sending to PikPak.".into());
+                        ui.set_note(tr!("Converted locally to Magnet. Review the links and trackers before sending to PikPak.").into());
                     }
                     Err(e) => error_message(&ui, e),
                     _ => {}
@@ -455,7 +455,7 @@ impl Controller {
                 if let Some(error) = batch.error {
                     ui.set_value(batch.failed.join("\n").into());
                     ui.set_note(
-                        format!(
+                        tr!(
                             "{} added. {} left for review. Only these lines will be retried.",
                             batch.accepted,
                             batch.failed.len()
@@ -468,9 +468,9 @@ impl Controller {
                     self.notice(
                         app,
                         if batch.accepted == 1 {
-                            "Cloud download added.".into()
+                            tr!("Cloud download added.").into()
                         } else {
-                            format!("{} cloud downloads added.", batch.accepted)
+                            tr!("{} cloud downloads added.", batch.accepted)
                         },
                     );
                 }
@@ -506,7 +506,8 @@ impl Controller {
                 ui.set_loading(false);
                 match result {
                     Ok(task) => {
-                        ui.set_subject(format!("{} · {}", task.status, task.name).into());
+                        let status = crate::i18n::service_label(&task.status);
+                        ui.set_subject(format!("{} · {}", status, task.name).into());
                         ui.set_note(task.message.as_str().into());
                         ui.set_task_complete(task.success());
                         let rows = task
@@ -514,14 +515,20 @@ impl Controller {
                             .iter()
                             .enumerate()
                             .map(|(i, (name, status, progress))| {
-                                row(i.to_string(), name.clone(), status.clone(), "", *progress)
+                                row(
+                                    i.to_string(),
+                                    name.clone(),
+                                    crate::i18n::service_label(status).into(),
+                                    "",
+                                    *progress,
+                                )
                             })
                             .collect::<Vec<_>>();
                         let rows = if rows.is_empty() {
                             vec![row(
                                 task.id.clone(),
                                 task.name.clone(),
-                                task.status.clone(),
+                                status.to_owned(),
                                 "",
                                 task.progress,
                             )]
@@ -549,7 +556,7 @@ impl Controller {
                         if watch.missed >= 5 {
                             self.notice(
                                 app,
-                                "Task status unavailable. Open Downloads to check it.".into(),
+                                tr!("Task status unavailable. Open Downloads to check it.").into(),
                             );
                             self.library.changed();
                             return;
@@ -580,9 +587,9 @@ impl Controller {
                                         "-a",
                                         "PikPak Rust",
                                         if success {
-                                            "PikPak download complete"
+                                            tr!("PikPak download complete")
                                         } else {
-                                            "PikPak download failed"
+                                            tr!("PikPak download failed")
                                         },
                                     ])
                                     .status();

@@ -51,6 +51,8 @@ Windows 和 macOS 版本仍在测试。Windows 可执行文件未经签名。Mac
 
 ### 首次启动
 
+登录前，在右上角的 **Language** 选择 **English**、**繁體中文** 或 **简体中文**。登录后，点击顶部的 ⓘ 打开 **关于**，即可更改 **语言**。更改立即生效，并保存在这台电脑上。
+
 打开 **PikPak Rust**。Windows 用户请在解压后的文件夹中运行 `pikpak-rust.exe`。
 
 1. 选择 **Sign in with PikPak**，然后在浏览器中授予读取权限。

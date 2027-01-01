@@ -98,39 +98,46 @@ fn newer(latest: &Version) -> bool {
     latest > &Version::parse(CURRENT).expect("Cargo package version")
 }
 
+pub(super) fn platform_hint() -> String {
+    let system = if cfg!(windows) {
+        "Windows"
+    } else if cfg!(target_os = "macos") {
+        "macOS"
+    } else {
+        "Ubuntu 24.04"
+    };
+    let cpu = if cfg!(target_arch = "aarch64") {
+        "ARM64"
+    } else {
+        "x64"
+    };
+    tr!("{} · {} · Saves to Downloads", system, cpu)
+}
+
+pub(super) fn install_hint() -> &'static str {
+    if cfg!(target_os = "linux") {
+        tr!("The app will restart after verification. Ubuntu may ask for administrator approval.")
+    } else if cfg!(target_os = "macos") {
+        tr!("The app will restart after verification. Run it from a writable Applications folder.")
+    } else {
+        tr!("The app will restart in the same folder after verification. Close other copies first.")
+    }
+}
+
 fn show_version(app: &Workspace, version: &Version) {
     if newer(version) {
         app.set_available_version(version.to_string().into());
-        let system = if cfg!(windows) {
-            "Windows"
-        } else if cfg!(target_os = "macos") {
-            "macOS"
-        } else {
-            "Ubuntu 24.04"
-        };
-        let cpu = if cfg!(target_arch = "aarch64") {
-            "ARM64"
-        } else {
-            "x64"
-        };
-        app.set_update_status(format!("{system} · {cpu} · Saves to Downloads").into());
+        app.set_update_status(platform_hint().into());
     } else {
         app.set_available_version("".into());
-        app.set_update_status("You have the latest version.".into());
+        app.set_update_status(tr!("You have the latest version.").into());
     }
 }
 
 impl Controller {
     pub(super) fn init_updates(&self, app: &Workspace) {
         app.set_app_version(CURRENT.into());
-        let hint = if cfg!(target_os = "linux") {
-            "The app will restart after verification. Ubuntu may ask for administrator approval."
-        } else if cfg!(target_os = "macos") {
-            "The app will restart after verification. Run it from a writable Applications folder."
-        } else {
-            "The app will restart in the same folder after verification. Close other copies first."
-        };
-        app.set_install_hint(hint.into());
+        app.set_install_hint(install_hint().into());
         let prefs = &self.settings.updates;
         app.set_auto_updates(!prefs.disabled);
         if !prefs.disabled
@@ -148,7 +155,7 @@ impl Controller {
             return;
         }
         app.set_checking_updates(true);
-        app.set_update_status("Checking for updates…".into());
+        app.set_update_status(tr!("Checking for updates…").into());
         let http = self.http.clone();
         let output = self.output.clone();
         thread::spawn(move || {
@@ -173,7 +180,9 @@ impl Controller {
                 self.settings.updates.latest = version.to_string();
                 show_version(app, &version);
             }
-            Err(_) => app.set_update_status("Could not check for updates. Try again later.".into()),
+            Err(_) => {
+                app.set_update_status(tr!("Could not check for updates. Try again later.").into())
+            }
         }
         self.save_settings(app);
     }
@@ -205,7 +214,7 @@ impl Controller {
         app.set_update_ready(false);
         app.set_downloading_update(true);
         app.set_update_progress(0.);
-        app.set_update_status("Preparing download…".into());
+        app.set_update_status(tr!("Preparing download…").into());
         let tx = self.output.clone();
         thread::spawn(move || {
             let result = package::download(&version, &cancel, |done, total| {
@@ -219,7 +228,7 @@ impl Controller {
         if self.updater.cancel.is_some() {
             self.updater.cancel();
             app.set_downloading_update(false);
-            app.set_update_status("Download cancelled. You can try again.".into());
+            app.set_update_status(tr!("Download cancelled. You can try again.").into());
         }
     }
 
@@ -246,13 +255,13 @@ impl Controller {
             || app.global::<Tools>().get_working()
             || app.global::<crate::RenameTools>().get_working()
         {
-            app.set_update_status("Finish or cancel pending work before updating.".into());
+            app.set_update_status(tr!("Finish or cancel pending work before updating.").into());
             return;
         }
         app.invoke_show_updates();
         self.updater.opening = true;
         app.set_opening_update(true);
-        app.set_update_status("Verifying and installing the update…".into());
+        app.set_update_status(tr!("Verifying and installing the update…").into());
         let tx = self.output.clone();
         thread::spawn(move || {
             let _ = tx.send(Event::Update(Message::Installed(install::install(&update))));
@@ -264,7 +273,7 @@ impl Controller {
             Message::Progress(id, done, total) if self.updater.generation == id => {
                 app.set_update_progress(done as f32 / total as f32);
                 app.set_update_status(
-                    format!(
+                    tr!(
                         "{:.1} of {:.1} MB  ·  {}%",
                         done as f64 / 1e6,
                         total as f64 / 1e6,
@@ -280,12 +289,12 @@ impl Controller {
                     Ok(update) => {
                         self.updater.ready = Some(Arc::new(update));
                         app.set_update_ready(true);
-                        app.set_update_status("Saved to Downloads. SHA-256 verified.".into());
+                        app.set_update_status(tr!("Saved to Downloads. SHA-256 verified.").into());
                         if self.updater.install_after_download {
                             self.install_update(app);
                         }
                     }
-                    Err(_) => app.set_update_status("Could not download or verify this update. Check for updates and try again.".into()),
+                    Err(_) => app.set_update_status(tr!("Could not download or verify this update. Check for updates and try again.").into()),
                 }
             }
             Message::Installed(result) => {
@@ -294,32 +303,33 @@ impl Controller {
                 match result {
                     Ok(restart) => {
                         self.updater.restart = Some(restart);
-                        app.set_update_status("Restarting PikPak Rust…".into());
+                        app.set_update_status(tr!("Restarting PikPak Rust…").into());
                         self.request_quit(app);
                     }
                     Err(install::Failure::Changed) => {
                         self.updater.ready = None;
                         app.set_update_ready(false);
                         app.set_update_status(
-                            "The downloaded file is missing or changed. Download it again.".into(),
+                            tr!("The downloaded file is missing or changed. Download it again.")
+                                .into(),
                         );
                     }
                     #[cfg(target_os = "linux")]
                     Err(install::Failure::Cancelled) => {
                         app.set_update_status(
-                            "Administrator approval was cancelled or unavailable. You can retry."
+                            tr!("Administrator approval was cancelled or unavailable. You can retry.")
                                 .into(),
                         );
                     }
                     Err(install::Failure::Install) => {
                         app.set_update_status(
-                            "Update failed. Check the installation folder and permissions, or use Show in folder."
+                            tr!("Update failed. Check the installation folder and permissions, or use Show in folder.")
                                 .into(),
                         );
                     }
                 }
             }
-            Message::FolderError => app.set_update_status("Could not open Downloads.".into()),
+            Message::FolderError => app.set_update_status(tr!("Could not open Downloads.").into()),
             _ => {} // Ignore late results after cancellation.
         }
     }

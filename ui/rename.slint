@@ -43,26 +43,26 @@ export component RenameDialog inherits FocusScope {
             TouchArea {}
             VerticalLayout {
                 padding: 16px; spacing: 9px;
-                Text { text: "Batch rename"; font-size: 21px; font-weight: 700; color: Theme.ink; }
-                Text { text: "Apply rules to the name, then append optional numbers."; color: Theme.muted; wrap: word-wrap; }
+                Text { text: @tr("Batch rename"); font-size: 21px; font-weight: 700; color: Theme.ink; }
+                Text { text: @tr("Apply rules to the name, then append optional numbers."); color: Theme.muted; wrap: word-wrap; }
                 HorizontalLayout {
                     spacing: 8px; height: 35px;
-                    LineEdit { min-width: 0px; horizontal-stretch: 1; placeholder-text: "Find text"; accessible-label: "Find text"; text <=> RenameTools.find; enabled: !RenameTools.working && !RenameTools.started; edited => { RenameTools.edited(); } }
-                    LineEdit { min-width: 0px; horizontal-stretch: 1; placeholder-text: "Replace with"; accessible-label: "Replace with"; text <=> RenameTools.replacement; enabled: !RenameTools.working && !RenameTools.started; edited => { RenameTools.edited(); } }
+                    LineEdit { min-width: 0px; horizontal-stretch: 1; placeholder-text: @tr("Find text"); accessible-label: @tr("Find text"); text <=> RenameTools.find; enabled: !RenameTools.working && !RenameTools.started; edited => { RenameTools.edited(); } }
+                    LineEdit { min-width: 0px; horizontal-stretch: 1; placeholder-text: @tr("Replace with"); accessible-label: @tr("Replace with"); text <=> RenameTools.replacement; enabled: !RenameTools.working && !RenameTools.started; edited => { RenameTools.edited(); } }
                 }
                 HorizontalLayout {
                     spacing: 8px; height: 35px;
-                    LineEdit { min-width: 0px; horizontal-stretch: 1; placeholder-text: "Prefix"; accessible-label: "Prefix"; text <=> RenameTools.prefix; enabled: !RenameTools.working && !RenameTools.started; edited => { RenameTools.edited(); } }
-                    LineEdit { min-width: 0px; horizontal-stretch: 1; placeholder-text: "Suffix"; accessible-label: "Suffix"; text <=> RenameTools.suffix; enabled: !RenameTools.working && !RenameTools.started; edited => { RenameTools.edited(); } }
+                    LineEdit { min-width: 0px; horizontal-stretch: 1; placeholder-text: @tr("Prefix"); accessible-label: @tr("Prefix"); text <=> RenameTools.prefix; enabled: !RenameTools.working && !RenameTools.started; edited => { RenameTools.edited(); } }
+                    LineEdit { min-width: 0px; horizontal-stretch: 1; placeholder-text: @tr("Suffix"); accessible-label: @tr("Suffix"); text <=> RenameTools.suffix; enabled: !RenameTools.working && !RenameTools.started; edited => { RenameTools.edited(); } }
                 }
-                CheckBox { text: "Preserve file extensions"; checked <=> RenameTools.preserve; enabled: !RenameTools.working && !RenameTools.started; toggled => { RenameTools.edited(); } }
+                CheckBox { text: @tr("Preserve file extensions"); checked <=> RenameTools.preserve; enabled: !RenameTools.working && !RenameTools.started; toggled => { RenameTools.edited(); } }
                 HorizontalLayout {
                     spacing: 8px; height: 35px;
-                    CheckBox { text: "Number"; checked <=> RenameTools.numbered; enabled: !RenameTools.working && !RenameTools.started; toggled => { RenameTools.edited(); } }
-                    LineEdit { min-width: 0px; horizontal-stretch: 1; placeholder-text: "Start"; accessible-label: "Starting number"; text <=> RenameTools.start; enabled: RenameTools.numbered && !RenameTools.working && !RenameTools.started; edited => { RenameTools.edited(); } }
-                    LineEdit { min-width: 0px; horizontal-stretch: 1; placeholder-text: "Digits"; accessible-label: "Number padding"; text <=> RenameTools.padding; enabled: RenameTools.numbered && !RenameTools.working && !RenameTools.started; edited => { RenameTools.edited(); } }
+                    CheckBox { text: @tr("Number"); checked <=> RenameTools.numbered; enabled: !RenameTools.working && !RenameTools.started; toggled => { RenameTools.edited(); } }
+                    LineEdit { min-width: 0px; horizontal-stretch: 1; placeholder-text: @tr("Start"); accessible-label: @tr("Starting number"); text <=> RenameTools.start; enabled: RenameTools.numbered && !RenameTools.working && !RenameTools.started; edited => { RenameTools.edited(); } }
+                    LineEdit { min-width: 0px; horizontal-stretch: 1; placeholder-text: @tr("Digits"); accessible-label: @tr("Number padding"); text <=> RenameTools.padding; enabled: RenameTools.numbered && !RenameTools.working && !RenameTools.started; edited => { RenameTools.edited(); } }
                 }
-                Text { text: "Before → After"; color: Theme.ink; font-weight: 600; }
+                Text { text: @tr("Before → After"); color: Theme.ink; font-weight: 600; }
                 ListView {
                     vertical-stretch: 1;
                     for row in RenameTools.rows: Rectangle {
@@ -79,8 +79,8 @@ export component RenameDialog inherits FocusScope {
                 if RenameTools.error != "": Text { text: RenameTools.error; color: #ffb6ae; wrap: word-wrap; font-size: 12px; }
                 HorizontalLayout {
                     height: 36px; spacing: 8px; alignment: end;
-                    Action { label: RenameTools.started && !RenameTools.working && !RenameTools.ready ? "Done" : "Close"; width: 100px; available: !RenameTools.working || !RenameTools.started; invoked => { RenameTools.close(); } }
-                    if !RenameTools.started || RenameTools.ready || RenameTools.working: Action { label: RenameTools.working ? "Working…" : RenameTools.started ? "Retry remaining" : "Rename"; width: 160px; primary: true; available: RenameTools.ready && !RenameTools.working; invoked => { RenameTools.submit(); } }
+                    Action { label: RenameTools.started && !RenameTools.working && !RenameTools.ready ? @tr("Done") : @tr("Close"); width: 100px; available: !RenameTools.working || !RenameTools.started; invoked => { RenameTools.close(); } }
+                    if !RenameTools.started || RenameTools.ready || RenameTools.working: Action { label: RenameTools.working ? @tr("Working…") : RenameTools.started ? @tr("Retry remaining") : @tr("Rename"); width: 160px; primary: true; available: RenameTools.ready && !RenameTools.working; invoked => { RenameTools.submit(); } }
                 }
             }
         }

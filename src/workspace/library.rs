@@ -177,11 +177,11 @@ impl Library {
                 })
                 .collect(),
         ));
-        let mut choices = vec![SharedString::from("Recent destinations")];
+        let mut choices = vec![SharedString::from(tr!("Recent destinations"))];
         choices.extend(
             self.recent
                 .iter()
-                .map(|e| SharedString::from(e.name.as_str())),
+                .map(|e| SharedString::from(e.display_name())),
         );
         app.global::<Tools>().set_recent(model(choices));
         app.set_is_pinned(
@@ -210,7 +210,10 @@ impl Controller {
     }
     pub(super) fn save_library(&mut self, app: &Workspace, force: bool) {
         if self.library.save(force).is_err() {
-            self.notice(app, "Could not save playback history and shortcuts.".into());
+            self.notice(
+                app,
+                tr!("Could not save playback history and shortcuts.").into(),
+            );
         }
     }
     pub(super) fn toggle_pin(&mut self, app: &Workspace, id: &str) {

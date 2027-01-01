@@ -28,19 +28,22 @@ impl Captions {
                     .extension()
                     .and_then(|s| s.to_str())
                     .is_some_and(|s| matches!(s.to_ascii_lowercase().as_str(), "srt" | "vtt")),
-            "Choose an SRT or VTT file."
+            tr!("Choose an SRT or VTT file.")
         );
         let mut contents = String::new();
         std::fs::File::open(path)?
             .take(8 * 1024 * 1024 + 1)
             .read_to_string(&mut contents)
-            .context("Choose a UTF-8 subtitle file.")?;
+            .context(tr!("Choose a UTF-8 subtitle file."))?;
         ensure!(
             contents.len() <= 8 * 1024 * 1024,
-            "Subtitle file exceeds 8 MiB."
+            tr!("Subtitle file exceeds 8 MiB.")
         );
         let mut result = Self::parse(&contents);
-        ensure!(!result.cues.is_empty(), "No timed text found in this file.");
+        ensure!(
+            !result.cues.is_empty(),
+            tr!("No timed text found in this file.")
+        );
         result.name = path
             .file_name()
             .unwrap_or_default()

@@ -46,7 +46,7 @@ export component LibraryTabs inherits Rectangle {
     HorizontalLayout {
         x: 9px; y: 4px; height: 34px; width: root.width - 18px; spacing: 3px;
         if root.overflowed: Action {
-            width: 26px; quiet: true; icon: Icons.left; hint: "Previous tab";
+            width: 26px; quiet: true; icon: Icons.left; hint: @tr("Previous tab");
             available: root.available && root.current > 0;
             invoked => { root.select-tab(root.current - 1); }
         }
@@ -87,32 +87,32 @@ export component LibraryTabs inherits Rectangle {
             if self.pin: Action {
                 x: parent.width - (root.titles.length > 1 ? 55px : 29px); width: 26px; height: 28px; glyph-size: 14px;
                 icon: Icons.star; quiet: true; solid: root.pinned; on: root.pinned;
-                hint: root.pinned ? "Remove from startup tabs" : "Open this folder at startup";
+                hint: root.pinned ? @tr("Remove from startup tabs") : @tr("Open this folder at startup");
                 available: root.available; invoked => { root.pin-tab(); }
             }
             if root.titles.length > 1: Action {
                 x: parent.width - 29px; width: 27px; height: 28px; glyph-size: 13px;
-                icon: Icons.clear; quiet: true; hint: "Close tab"; available: root.available;
+                icon: Icons.clear; quiet: true; hint: @tr("Close tab"); available: root.available;
                 invoked => { root.close-tab(parent.slot); }
             }
         }
         if root.overflowed: Action {
-            width: 26px; quiet: true; icon: Icons.right; hint: "Next tab";
+            width: 26px; quiet: true; icon: Icons.right; hint: @tr("Next tab");
             available: root.available && root.current < root.titles.length - 1;
             invoked => { root.select-tab(root.current + 1); }
         }
-        Action { width: 31px; icon: Icons.plus; quiet: true; hint: "New tab (Ctrl+T)"; available: root.available; invoked => { root.new-tab(); } }
+        Action { width: 31px; icon: Icons.plus; quiet: true; hint: @tr("New tab (Ctrl+T)"); available: root.available; invoked => { root.new-tab(); } }
         Rectangle { horizontal-stretch: 1; }
         Action {
             width: root.width > 680px ? 124px : 34px; quiet: true;
-            icon: Icons.search; label: root.width > 680px ? "Local search" : "";
-            hint: "Local search (Ctrl+Shift+F)"; available: root.available;
+            icon: Icons.search; label: root.width > 680px ? @tr("Local search") : "";
+            hint: @tr("Local search (Ctrl+Shift+F)"); available: root.available;
             invoked => { root.local(false); }
         }
         Action {
             width: root.width > 680px ? 116px : 34px; quiet: true;
-            icon: Icons.inspector; label: root.width > 680px ? "Duplicates" : "";
-            hint: "Find duplicates"; available: root.available;
+            icon: Icons.inspector; label: root.width > 680px ? @tr("Duplicates") : "";
+            hint: @tr("Find duplicates"); available: root.available;
             invoked => { root.local(true); }
         }
     }
@@ -148,18 +148,18 @@ export component LocalLibrary inherits FocusScope {
             padding: 18px; spacing: 10px;
             HorizontalLayout {
                 height: 34px; spacing: 6px;
-                Text { text: "Local library"; color: Theme.ink; font-size: 18px; font-weight: 650; vertical-alignment: center; }
+                Text { text: @tr("Local library"); color: Theme.ink; font-size: 18px; font-weight: 650; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
                 Action {
                     width: 140px; primary: !IndexTools.working;
-                    label: IndexTools.working ? "Cancel scan" : IndexTools.ready ? "Refresh index" : "Build index";
+                    label: IndexTools.working ? @tr("Cancel scan") : IndexTools.ready ? @tr("Refresh index") : @tr("Build index");
                     invoked => { if IndexTools.working {IndexTools.cancel();} else {IndexTools.scan();} }
                 }
-                Action { width: 36px; icon: Icons.clear; hint: "Close (Esc)"; quiet: true; invoked => {root.dismiss();} }
+                Action { width: 36px; icon: Icons.clear; hint: @tr("Close (Esc)"); quiet: true; invoked => {root.dismiss();} }
             }
             HorizontalLayout {
                 height: 36px; spacing: 4px;
-                for title[i] in ["Local search", "Duplicates", "Starred files", "Recently added"]: Action {
+                for title[i] in [@tr("Local search"), @tr("Duplicates"), @tr("Starred files"), @tr("Recently added")]: Action {
                     horizontal-stretch: 1; min-width: 0px;
                     label: title; on: IndexTools.view == i; quiet: true;
                     invoked => {root.open-view(i);}
@@ -171,18 +171,18 @@ export component LocalLibrary inherits FocusScope {
             }
             field := LineEdit {
                 height: 39px;
-                placeholder-text: IndexTools.view == 1 ? "Filter groups by a file name" :
-                    IndexTools.view >= 2 ? "Filter indexed file names" : "Search indexed file and folder names";
+                placeholder-text: IndexTools.view == 1 ? @tr("Filter groups by a file name") :
+                    IndexTools.view >= 2 ? @tr("Filter indexed file names") : @tr("Search indexed file and folder names");
                 text <=> IndexTools.query;
                 edited => { IndexTools.search(); }
                 accepted => { IndexTools.search(); }
             }
             Text {
                 height: sheet.width < 640px ? 36px : 20px; color: Theme.muted; font-size: 12px;
-                text: IndexTools.view == 1 ? "Same content hash and size. All copies are shown together. Skipped files lack usable metadata." :
-                    IndexTools.view == 2 ? "Stars from the last scan. Refresh the index after adding or removing stars." :
-                    IndexTools.view == 3 ? "Files ordered by creation date. Unreported dates are omitted; refresh older indexes." :
-                    "Search uses the last completed scan. Opening a result checks its location in My Drive.";
+                text: IndexTools.view == 1 ? @tr("Same content hash and size. All copies are shown together. Skipped files lack usable metadata.") :
+                    IndexTools.view == 2 ? @tr("Stars from the last scan. Refresh the index after adding or removing stars.") :
+                    IndexTools.view == 3 ? @tr("Files ordered by creation date. Unreported dates are omitted; refresh older indexes.") :
+                    @tr("Search uses the last completed scan. Opening a result checks its location in My Drive.");
                 wrap: word-wrap;
             }
             Rectangle {
@@ -191,11 +191,11 @@ export component LocalLibrary inherits FocusScope {
                     alignment: center; spacing: 10px; padding-left: 30px; padding-right: 30px;
                     Glyph { icon: Icons.search; tint: Theme.accent; width: 34px; height: 34px; cross-axis-self-alignment: center; }
                     Text {
-                        text: IndexTools.working ? "Building your index…" : "Index My Drive on this device";
+                        text: IndexTools.working ? @tr("Building your index…") : @tr("Index My Drive on this device");
                         color: Theme.ink; font-size: 18px; font-weight: 650; horizontal-alignment: center;
                     }
                     Text {
-                        text: "Scan file names, folders, stars, dates, sizes and content hashes. No file contents are downloaded.\nYou can close this window while the scan runs.";
+                        text: @tr("Scan file names, folders, stars, dates, sizes and content hashes. No file contents are downloaded.\nYou can close this window while the scan runs.");
                         color: Theme.muted; font-size: 14px; wrap: word-wrap; horizontal-alignment: center;
                     }
                 }
@@ -228,9 +228,9 @@ export component LocalLibrary inherits FocusScope {
                                 font-size: 12px; overflow: elide; vertical-alignment: center; horizontal-alignment: right; }
                             Action {
                                 width: sheet.width < 640px ? 36px : 139px; height: 34px; cross-axis-self-alignment: center;
-                                label: sheet.width < 640px ? "" : row.folder ? "Open folder" : "Show in folder";
+                                label: sheet.width < 640px ? "" : row.folder ? @tr("Open folder") : @tr("Show in folder");
                                 icon: sheet.width < 640px ? Icons.folder : "";
-                                hint: row.folder ? "Open folder" : "Show in folder";
+                                hint: row.folder ? @tr("Open folder") : @tr("Show in folder");
                                 invoked => {IndexTools.reveal(row.id);}
                             }
                         }
@@ -239,10 +239,10 @@ export component LocalLibrary inherits FocusScope {
             }
             HorizontalLayout {
                 height: 34px; spacing: 6px;
-                Text { text: IndexTools.ready ? IndexTools.summary : "Saved privately on this device. Signing out clears this index.";
+                Text { text: IndexTools.ready ? IndexTools.summary : @tr("Saved privately on this device. Signing out clears this index.");
                     vertical-alignment: center; horizontal-stretch: 1; color: Theme.muted; font-size: 13px; overflow: elide; }
-                Action { width: 90px; label: "Previous"; available: IndexTools.can-back; invoked => {IndexTools.page(-1);} }
-                Action { width: 78px; label: "Next"; available: IndexTools.can-next; invoked => {IndexTools.page(1);} }
+                Action { width: 90px; label: @tr("Previous"); available: IndexTools.can-back; invoked => {IndexTools.page(-1);} }
+                Action { width: 78px; label: @tr("Next"); available: IndexTools.can-next; invoked => {IndexTools.page(1);} }
             }
         }
     }

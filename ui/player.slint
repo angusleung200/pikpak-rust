@@ -54,11 +54,15 @@ export global Transport {
     out property <bool> loading: !source-failed && !scrubbing &&
         (loading-source || buffer-percent < 100 || seeking || checking);
     out property <string> loading-text: checking ? quality-note :
-        buffer-percent < 100 ? "Buffering " + buffer-percent + "%" + (read-speed != "" ? "  ·  " + read-speed : "") :
-        seeking ? "Seeking " + format-time(display-position) + "…" :
-        picture-mode ? "Loading image…" : audio-only ? "Loading audio…" : "Loading video…";
+        buffer-percent < 100 ? @tr("Buffering {}%", buffer-percent) + (read-speed != "" ? "  ·  " + read-speed : "") :
+        seeking ? @tr("Seeking {}…", format-time(display-position)) :
+        picture-mode ? @tr("Loading image…") : audio-only ? @tr("Loading audio…") : @tr("Loading video…");
     in property <string> player-title;
     in property <string> player-status;
+    out property <string> status-label: player-status == "Seeking…" ? @tr("Seeking…") :
+        player-status == "Finished" ? @tr("Finished") :
+        player-status == "Paused" ? @tr("Paused") :
+        player-status == "Buffering…" ? @tr("Buffering…") : player-status;
     in property <float> position;
     in-out property <bool> scrubbing;
     in-out property <float> scrub-position;
@@ -98,7 +102,7 @@ export global Transport {
     public function set-level(level: float) {
         audio-level = clamp(level, 0, 1);
         volume(audio-level);
-        feedback(audio-level == 0 ? "Muted" : "Volume  " + round(audio-level * 100) + "%");
+        feedback(audio-level == 0 ? @tr("Muted") : @tr("Volume {}%", round(audio-level * 100)));
     }
 
     public function mute() {
@@ -113,7 +117,7 @@ export global Transport {
     public function skip(seconds: float) {
         if seekable && !scrubbing {
             jump(seconds);
-            feedback((seconds > 0 ? "+" : "−") + abs(seconds) + "s    " + format-time(position));
+            feedback((seconds > 0 ? "+" : "−") + @tr("{}s    {}", abs(seconds), format-time(position)));
         }
     }
 
@@ -187,7 +191,7 @@ component SeekBar inherits Rectangle {
     private property <TimelineFrame> tile: Transport.frame-at(root.target-second, Transport.duration, Transport.preview-version);
     changed target-second => { Transport.hover-second = self.target-second; }
     accessible-role: slider;
-    accessible-label: "Position in seconds";
+    accessible-label: @tr("Position in seconds");
     accessible-enabled: active;
     accessible-value: "" + round(Transport.display-position);
     accessible-value-minimum: 0;
@@ -276,7 +280,7 @@ component SeekBar inherits Rectangle {
             stamp := Text {
                 text: Transport.format-time(root.pointer * Transport.duration) +
                     (Transport.scrubbing && abs(bubble.delta) >= 1 ? (bubble.delta > 0 ? "   +" : "   −") + Transport.format-time(abs(bubble.delta)) :
-                        bubble.approximate ? "   ·   Frame " + Transport.format-time(root.tile.second) : "");
+                        bubble.approximate ? "   ·   " + @tr("Frame {}", Transport.format-time(root.tile.second)) : "");
                 color: white; font-size: 12px; font-weight: 550;
                 horizontal-alignment: center; vertical-alignment: center; overflow: elide;
             }
@@ -300,18 +304,18 @@ component Filmstrip inherits Rectangle {
     TouchArea { }
     Text {
         x: 12px; y: 5px; height: 24px; width: parent.width - 52px;
-        text: "Filmstrip   ·   " + (Transport.film-index + 1) + " / " + Transport.film-count;
+        text: @tr("Filmstrip   ·   {} / {}", Transport.film-index + 1, Transport.film-count);
         vertical-alignment: center; font-size: 13px; font-weight: 650; color: Theme.ink;
     }
     Action {
         x: parent.width - 36px; y: 2px; width: 32px; height: 29px;
-        icon: Icons.clear; hint: "Close filmstrip (Esc)"; quiet: true;
+        icon: Icons.clear; hint: @tr("Close filmstrip (Esc)"); quiet: true;
         invoked => { Transport.film-open = false; }
     }
     for i in 2: Action {
         x: i == 0 ? 3px : root.width - 35px; y: 33px; width: 32px; height: root.height - 40px;
         quiet: true; icon: i == 0 ? Icons.left : Icons.right;
-        hint: i == 0 ? "Earlier scenes" : "Later scenes";
+        hint: i == 0 ? @tr("Earlier scenes") : @tr("Later scenes");
         available: i == 0 ? Transport.film-index > 0 : Transport.film-index < Transport.film-count - 1;
         invoked => { Transport.shift-film((i == 0 ? -1 : 1) * root.visible-count); }
     }
@@ -373,11 +377,11 @@ component TransportButtons inherits HorizontalLayout {
     width: 268px; height: 48px; spacing: 5px;
     Action {
         width: 42px; height: 44px; icon: Icons.previous; solid: true; quiet: true;
-        hint: "Previous"; available: Transport.can-previous; cross-axis-self-alignment: center;
+        hint: @tr("Previous"); available: Transport.can-previous; cross-axis-self-alignment: center;
         invoked => { Transport.adjacent(-1); }
     }
     Action {
-        width: 58px; height: 44px; label: "−10s"; quiet: true; hint: "Back 10 seconds (←) · Shift+← for 1 second";
+        width: 58px; height: 44px; label: @tr("−10s"); quiet: true; hint: @tr("Back 10 seconds (←) · Shift+← for 1 second");
         available: Transport.seekable; cross-axis-self-alignment: center;
         invoked => { Transport.skip(-10); }
     }
@@ -385,17 +389,17 @@ component TransportButtons inherits HorizontalLayout {
         width: 48px; height: 48px; border-radius: 24px;
         icon: Transport.is-playing ? Icons.pause : Transport.player-status == "Finished" ? Icons.refresh : Icons.play;
         solid: Transport.player-status != "Finished"; primary: true; glyph-size: 25px;
-        hint: Transport.source-failed ? "Retry" : Transport.is-playing ? "Pause (Space)" : "Play (Space)";
+        hint: Transport.source-failed ? @tr("Retry") : Transport.is-playing ? @tr("Pause (Space)") : @tr("Play (Space)");
         invoked => { Transport.toggle-play(); }
     }
     Action {
-        width: 58px; height: 44px; label: "+10s"; quiet: true; hint: "Forward 10 seconds (→) · Shift+→ for 1 second";
+        width: 58px; height: 44px; label: @tr("+10s"); quiet: true; hint: @tr("Forward 10 seconds (→) · Shift+→ for 1 second");
         available: Transport.seekable; cross-axis-self-alignment: center;
         invoked => { Transport.skip(10); }
     }
     Action {
         width: 42px; height: 44px; icon: Icons.next; solid: true; quiet: true;
-        hint: "Next"; available: Transport.can-next; cross-axis-self-alignment: center;
+        hint: @tr("Next"); available: Transport.can-next; cross-axis-self-alignment: center;
         invoked => { Transport.adjacent(1); }
     }
 }
@@ -546,7 +550,7 @@ export component PlayerPane inherits FocusScope {
                 cross-axis-self-alignment: center;
             }
             Text {
-                text: Transport.player-status == "" ? "Audio" : Transport.player-status;
+                text: Transport.player-status == "" ? @tr("Audio") : Transport.status-label;
                 horizontal-alignment: center; color: Theme.muted; font-size: 14px;
             }
         }
@@ -592,7 +596,7 @@ export component PlayerPane inherits FocusScope {
             x: 12px; y: 12px; height: 28px; width: status.preferred-width + 22px;
             border-radius: 7px; background: #0b101ee8;
             status := Text {
-                text: Transport.player-status; color: Theme.ink; font-size: 13px;
+                text: Transport.status-label; color: Theme.ink; font-size: 13px;
                 horizontal-alignment: center; vertical-alignment: center;
             }
         }
@@ -601,8 +605,8 @@ export component PlayerPane inherits FocusScope {
             border-radius: 8px; background: #0b101ee8;
             HorizontalLayout {
                 padding: 4px; spacing: 8px;
-                Text { text: "  Resumed at " + Transport.resume-from; color: Theme.ink; font-size: 13px; vertical-alignment: center; overflow: elide; }
-                Action { label: "Start over"; width: 96px; invoked => { Transport.seek(0); } }
+                Text { text: @tr("Resumed at {}", Transport.resume-from); color: Theme.ink; font-size: 13px; vertical-alignment: center; overflow: elide; }
+                Action { label: @tr("Start over"); width: 96px; invoked => { Transport.seek(0); } }
             }
         }
         if Transport.next-in > 0: Rectangle {
@@ -610,13 +614,13 @@ export component PlayerPane inherits FocusScope {
             background: #111828f5; border-color: Theme.edge; border-width: 1px;
             VerticalLayout {
                 padding: 12px; spacing: 8px;
-                Text { text: "Up next in " + Transport.next-in + "s   ·   " +
+                Text { text: @tr("Up next in {}s", Transport.next-in) + "   ·   " +
                     (Transport.playlist.length > 0 ? Transport.playlist[mod(Transport.queue-index + 1, Transport.playlist.length)] : "");
                     color: Theme.ink; font-weight: 600; vertical-alignment: center; overflow: elide; }
                 HorizontalLayout {
                     spacing: 8px; height: 36px;
-                    Action { label: "Cancel"; horizontal-stretch: 1; invoked => { Transport.cancel-next(); } }
-                    Action { label: "Play now"; primary: true; horizontal-stretch: 1;
+                    Action { label: @tr("Cancel"); horizontal-stretch: 1; invoked => { Transport.cancel-next(); } }
+                    Action { label: @tr("Play now"); primary: true; horizontal-stretch: 1;
                         invoked => { if Transport.playlist.length > 0 { Transport.play-index(mod(Transport.queue-index + 1,Transport.playlist.length)); } } }
                 }
             }
@@ -625,9 +629,9 @@ export component PlayerPane inherits FocusScope {
             background: #0c101dee;
             VerticalLayout {
                 alignment: center; spacing: 10px; padding: 12px;
-                Text { text: Transport.player-status; wrap: word-wrap; color: Theme.ink; horizontal-alignment: center; }
+                Text { text: Transport.status-label; wrap: word-wrap; color: Theme.ink; horizontal-alignment: center; }
                 HorizontalLayout { alignment: center; height: 36px;
-                    Action { label: "Try again"; icon: Icons.refresh; invoked => { Transport.toggle-play(); } }
+                    Action { label: @tr("Try again"); icon: Icons.refresh; invoked => { Transport.toggle-play(); } }
                 }
             }
         }
@@ -651,22 +655,22 @@ export component PlayerPane inherits FocusScope {
             width: root.compact ? min(132px, root.width - 194px) : 162px;
             Action {
                 width: 40px; height: 40px; icon: Transport.audio-level == 0 ? Icons.mute : Icons.volume;
-                hint: Transport.audio-level == 0 ? "Unmute (M)" : "Mute (M)";
+                hint: Transport.audio-level == 0 ? @tr("Unmute (M)") : @tr("Mute (M)");
                 quiet: true; glyph-size: 21px; cross-axis-self-alignment: center;
                 invoked => { Transport.mute(); }
             }
             Slider {
-                minimum: 0; maximum: 1; step: 0.01; accessible-label: "Volume";
+                minimum: 0; maximum: 1; step: 0.01; accessible-label: @tr("Volume");
                 min-width: 56px; horizontal-stretch: 1; value <=> Transport.audio-level;
                 changed(value) => { Transport.volume(value); }
             }
         }
         if Transport.picture-mode: HorizontalLayout {
             x: root.inset; y: 4px; height: 40px; width: min(232px, parent.width - 92px - 2 * root.inset); spacing: 4px;
-            Action { width: 36px; label: "−"; hint: "Zoom out"; available: root.zoom > 1; invoked => { root.change-zoom(-0.25); } }
-            Action { label: round(root.zoom * 100) + "%"; hint: "Reset picture"; horizontal-stretch: 1; invoked => { root.reset-picture(); } }
-            Action { width: 36px; icon: Icons.plus; hint: "Zoom in"; available: root.zoom < 5; invoked => { root.change-zoom(0.25); } }
-            Action { width: 42px; icon: Icons.refresh; hint: "Rotate clockwise"; invoked => { root.turns = mod(root.turns + 1,4); } }
+            Action { width: 36px; label: "−"; hint: @tr("Zoom out"); available: root.zoom > 1; invoked => { root.change-zoom(-0.25); } }
+            Action { label: round(root.zoom * 100) + "%"; hint: @tr("Reset picture"); horizontal-stretch: 1; invoked => { root.reset-picture(); } }
+            Action { width: 36px; icon: Icons.plus; hint: @tr("Zoom in"); available: root.zoom < 5; invoked => { root.change-zoom(0.25); } }
+            Action { width: 42px; icon: Icons.refresh; hint: @tr("Rotate clockwise"); invoked => { root.turns = mod(root.turns + 1,4); } }
         }
         HorizontalLayout {
             width: Transport.picture-mode ? 88px : Transport.audio-only ? 180px : root.compact ? 188px : 226px; spacing: 3px;
@@ -676,24 +680,24 @@ export component PlayerPane inherits FocusScope {
             if !Transport.picture-mode && !Transport.audio-only: Action {
                 width: root.compact ? 35px : 42px; glyph-size: 22px; quiet: true;
                 icon: "M2 4H22V20H2ZM7 4V20M17 4V20M2 9H7M2 15H7M17 9H22M17 15H22";
-                hint: "Filmstrip (G)"; on: Transport.film-open; available: Transport.seekable;
+                hint: @tr("Filmstrip (G)"); on: Transport.film-open; available: Transport.seekable;
                 invoked => { root.options-open = false; root.focus(); Transport.toggle-film(); }
             }
             if !Transport.picture-mode: Action {
                 width: root.compact && !Transport.audio-only && !Transport.picture-mode ? 35px : 42px; icon: Icons.list; glyph-size: 21px; on: root.options-open && root.queue-open; quiet: true;
-                hint: "Playlist"; invoked => { Transport.film-open = false; root.options-open = !root.options-open || !root.queue-open; root.queue-open = true; }
+                hint: @tr("Playlist"); invoked => { Transport.film-open = false; root.options-open = !root.options-open || !root.queue-open; root.queue-open = true; }
             }
             if Transport.has-options && !Transport.picture-mode: Action {
                 width: root.compact && !Transport.audio-only && !Transport.picture-mode ? 35px : 42px; icon: Icons.sliders; glyph-size: 21px; on: root.options-open; quiet: true;
-                hint: "Playback settings"; invoked => { Transport.film-open = false; root.options-open = !root.options-open || root.queue-open; root.queue-open = false; }
+                hint: @tr("Playback settings"); invoked => { Transport.film-open = false; root.options-open = !root.options-open || root.queue-open; root.queue-open = false; }
             }
             Action {
                 width: root.compact && !Transport.audio-only && !Transport.picture-mode ? 35px : 42px; icon: Icons.clear; quiet: true; glyph-size: 21px;
-                hint: "Close player"; invoked => { Transport.stop(); }
+                hint: @tr("Close player"); invoked => { Transport.stop(); }
             }
             Action {
                 width: root.compact && !Transport.audio-only && !Transport.picture-mode ? 35px : 42px; icon: root.full ? Icons.shrink : Icons.expand; glyph-size: 21px; quiet: true;
-                hint: root.full ? "Exit full screen (Esc)" : "Full screen (F)";
+                hint: root.full ? @tr("Exit full screen (Esc)") : @tr("Full screen (F)");
                 invoked => { Transport.fullscreen(); }
             }
         }
@@ -702,7 +706,7 @@ export component PlayerPane inherits FocusScope {
             TimeLabel { text: Transport.format-time(Transport.display-position); }
             if !Transport.sequential: SeekBar { }
             if Transport.sequential: Text {
-                text: "Seeking unavailable on this stream";
+                text: @tr("Seeking unavailable on this stream");
                 font-size: 12px; color: Theme.muted; horizontal-stretch: 1;
                 horizontal-alignment: center; vertical-alignment: center; overflow: elide;
             }
@@ -719,13 +723,13 @@ export component PlayerPane inherits FocusScope {
             padding: 12px; spacing: 8px;
             HorizontalLayout {
                 height: 34px; spacing: 5px;
-                Action { label: "Settings"; on: !root.queue-open; horizontal-stretch: 1; invoked => { root.queue-open = false; } }
-                Action { label: "Playlist · " + Transport.playlist.length; on: root.queue-open; horizontal-stretch: 1; invoked => { root.queue-open = true; } }
-                Action { width: 32px; icon: Icons.clear; quiet: true; hint: "Close settings";
+                Action { label: @tr("Settings"); on: !root.queue-open; horizontal-stretch: 1; invoked => { root.queue-open = false; } }
+                Action { label: @tr("Playlist · {}", Transport.playlist.length); on: root.queue-open; horizontal-stretch: 1; invoked => { root.queue-open = true; } }
+                Action { width: 32px; icon: Icons.clear; quiet: true; hint: @tr("Close settings");
                     invoked => { root.options-open = false; root.focus(); } }
             }
             if root.queue-open: ListView {
-                accessible-label: "Playlist";
+                accessible-label: @tr("Playlist");
                 for file[i] in Transport.playlist: Action {
                     height: 40px; leading: true; quiet: true; label: (i + 1) + "   " + file;
                     on: i == Transport.queue-index; hint: file;
@@ -735,25 +739,25 @@ export component PlayerPane inherits FocusScope {
             if !root.queue-open: ScrollView {
                 VerticalLayout {
                     spacing: 8px; padding-right: 8px; alignment: start;
-                    Text { text: "Playback"; color: Theme.muted; font-size: 12px; height: 18px; }
+                    Text { text: @tr("Playback"); color: Theme.muted; font-size: 12px; height: 18px; }
                     HorizontalLayout {
                         height: 35px; spacing: 7px;
-                        ComboBox { width: 82px; enabled: !Transport.sequential; model: ["1×","0.5×","0.75×","1.25×","1.5×","2×"]; accessible-label: "Speed";
+                        ComboBox { width: 82px; enabled: !Transport.sequential; model: ["1×","0.5×","0.75×","1.25×","1.5×","2×"]; accessible-label: @tr("Speed");
                             current-index <=> Transport.speed-index; selected => { Transport.speed(self.current-index); } }
-                        ComboBox { model: ["Auto next","Stop after item","Repeat one","Loop playlist"]; accessible-label: "Play mode";
+                        ComboBox { model: [@tr("Auto next"),@tr("Stop after item"),@tr("Repeat one"),@tr("Loop playlist")]; accessible-label: @tr("Play mode");
                             current-index <=> Transport.play-mode; selected => { Transport.mode(self.current-index); } }
                     }
                     if !Transport.audio-only: ComboBox {
-                        height: 35px; model: ["Fit · keep aspect ratio","Fill · crop edges","Stretch to window"]; current-index <=> Transport.fit-mode;
-                        accessible-label: "Video sizing"; selected => { Transport.fit(self.current-index); }
+                        height: 35px; model: [@tr("Fit · keep aspect ratio"),@tr("Fill · crop edges"),@tr("Stretch to window")]; current-index <=> Transport.fit-mode;
+                        accessible-label: @tr("Video sizing"); selected => { Transport.fit(self.current-index); }
                     }
                     if Transport.qualities.length > 1: ComboBox {
-                        height: 35px; model: Transport.qualities; accessible-label: "Playback quality"; current-index <=> Transport.quality-index;
+                        height: 35px; model: Transport.qualities; accessible-label: @tr("Playback quality"); current-index <=> Transport.quality-index;
                         selected => { Transport.change-quality(self.current-index); }
                     }
                     if Transport.auto-available: CheckBox {
                         height: 30px; checked <=> Transport.adaptive;
-                        text: "Auto quality · up to 1080p";
+                        text: @tr("Auto quality · up to 1080p");
                         toggled => { Transport.adapt(self.checked); }
                     }
                     if Transport.checking: HorizontalLayout {
@@ -762,32 +766,32 @@ export component PlayerPane inherits FocusScope {
                             text: Transport.quality-note; color: Theme.accent; font-size: 13px;
                             vertical-alignment: center; overflow: elide; horizontal-stretch: 1;
                         }
-                        Action { width: 76px; label: "Cancel"; invoked => { Transport.cancel-quality(); } }
+                        Action { width: 76px; label: @tr("Cancel"); invoked => { Transport.cancel-quality(); } }
                     }
                     if Transport.qualities.length > 1 && !Transport.checking: CheckBox {
-                        height: 32px; text: "Allow full temporary downloads";
+                        height: 32px; text: @tr("Allow full temporary downloads");
                         checked <=> Transport.allow-copy;
                     }
                     if Transport.audio.length > 1: ComboBox {
-                        height: 35px; model: Transport.audio; accessible-label: "Audio"; current-index <=> Transport.audio-index;
+                        height: 35px; model: Transport.audio; accessible-label: @tr("Audio"); current-index <=> Transport.audio-index;
                         selected => { Transport.change-audio(self.current-index); }
                     }
-                    if !Transport.audio-only: Text { text: "Timeline previews"; height: 18px; color: Theme.muted; font-size: 12px; }
+                    if !Transport.audio-only: Text { text: @tr("Timeline previews"); height: 18px; color: Theme.muted; font-size: 12px; }
                     if !Transport.audio-only: ComboBox {
-                        height: 35px; enabled: !Transport.sequential; model: ["Preload and cache", "Preload in memory", "On demand"];
-                        accessible-label: "Timeline previews"; current-index <=> Transport.preview-mode;
+                        height: 35px; enabled: !Transport.sequential; model: [@tr("Preload and cache"), @tr("Preload in memory"), @tr("On demand")];
+                        accessible-label: @tr("Timeline previews"); current-index <=> Transport.preview-mode;
                         selected => { Transport.previews(self.current-index); }
                     }
-                    if !Transport.audio-only: Text { text: "Subtitles"; height: 18px; color: Theme.muted; font-size: 12px; }
+                    if !Transport.audio-only: Text { text: @tr("Subtitles"); height: 18px; color: Theme.muted; font-size: 12px; }
                     if Transport.subtitles.length > 1: ComboBox {
-                        height: 35px; model: Transport.subtitles; accessible-label: "Subtitles"; current-index <=> Transport.sub-index;
+                        height: 35px; model: Transport.subtitles; accessible-label: @tr("Subtitles"); current-index <=> Transport.sub-index;
                         selected => { Transport.change-subtitles(self.current-index); }
                     }
                     if !Transport.audio-only: HorizontalLayout {
                         spacing: 5px; height: 34px;
-                        Action { label: Transport.caption-name == "" ? "Load SRT or VTT…" : Transport.caption-name;
+                        Action { label: Transport.caption-name == "" ? @tr("Load SRT or VTT…") : Transport.caption-name;
                             horizontal-stretch: 1; invoked => { Transport.load-subtitle(); } }
-                        if Transport.caption-name != "": Action { width: 36px; icon: Icons.clear; hint: "Remove subtitles"; invoked => { Transport.clear-subtitle(); } }
+                        if Transport.caption-name != "": Action { width: 36px; icon: Icons.clear; hint: @tr("Remove subtitles"); invoked => { Transport.clear-subtitle(); } }
                     }
                 }
             }
@@ -835,11 +839,11 @@ export component FileWindow inherits Window {
                 Tooltip { text: @markdown("\{Transport.player-title}"); }
             }
             Text { text: root.metadata; horizontal-alignment: center; color: Theme.muted; }
-            Text { text: "Download this file to open it in another app."; color: Theme.muted; horizontal-alignment: center; }
+            Text { text: @tr("Download this file to open it in another app."); color: Theme.muted; horizontal-alignment: center; }
             HorizontalLayout {
                 alignment: center; spacing: 12px; height: 38px;
-                Action { label: "Close"; invoked => { Transport.stop(); } }
-                Action { label: "Download"; icon: Icons.download; primary: true; invoked => { root.download(); } }
+                Action { label: @tr("Close"); invoked => { Transport.stop(); } }
+                Action { label: @tr("Download"); icon: Icons.download; primary: true; invoked => { root.download(); } }
             }
         }
     }

@@ -144,7 +144,8 @@ export component Splitter inherits TouchArea {
         width: 4px; height: 40px; border-radius: 2px;
         background: root.active ? Theme.focus : #556176;
     }
-    Tooltip { text: @markdown("Drag to resize · Double-click to reset"); }
+    private property <string> resize-hint: @tr("Drag to resize · Double-click to reset");
+    Tooltip { text: @markdown("\{root.resize-hint}"); }
 }
 
 export component Artwork inherits Rectangle {
@@ -185,12 +186,12 @@ export component Artwork inherits Rectangle {
         x: 0px; y: parent.height - self.height; width: 79px; height: 25px;
         border-top-right-radius: 8px; background: Theme.folder;
         Glyph { x: 8px; y: 3px; width: 18px; height: 18px; icon: Icons.folder; solid: true; tint: #38260f; }
-        Text { x: 30px; text: "Folder"; font-weight: 700; color: #38260f; font-size: 12px; vertical-alignment: center; }
+        Text { x: 30px; text: @tr("Folder"); font-weight: 700; color: #38260f; font-size: 12px; vertical-alignment: center; }
     }
     if root.badge && !root.small && root.playing: Rectangle {
         x: parent.width - self.width - 8px; y: 8px; border-radius: 5px; width: 86px; height: 23px;
         background: #0c0f17e6;
         Glyph { x: 5px; y: 3px; width: 17px; height: 17px; icon: Icons.play; solid: true; tint: Theme.accent; }
-        Text { x: 26px; text: "In player"; color: Theme.ink; font-size: 12px; vertical-alignment: center; }
+        Text { x: 26px; text: @tr("In player"); color: Theme.ink; font-size: 12px; vertical-alignment: center; }
     }
 }

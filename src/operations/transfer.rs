@@ -33,7 +33,7 @@ impl TransferControl {
         while self.paused() && !self.cancelled() {
             std::thread::sleep(Duration::from_millis(80));
         }
-        ensure!(!self.cancelled(), "Transfer cancelled.");
+        ensure!(!self.cancelled(), tr!("Transfer cancelled."));
         Ok(())
     }
 }
@@ -51,7 +51,7 @@ pub(crate) fn pause_process(child: &std::process::Child, paused: bool) -> Result
             .status()?;
         ensure!(
             status.success(),
-            "Could not change the transfer's pause state."
+            tr!("Could not change the transfer's pause state.")
         );
     }
     #[cfg(windows)]
@@ -70,7 +70,10 @@ pub(crate) fn pause_process(child: &std::process::Child, paused: bool) -> Result
                 NtResumeProcess(child.as_raw_handle())
             }
         };
-        ensure!(status >= 0, "Could not change the transfer's pause state.");
+        ensure!(
+            status >= 0,
+            tr!("Could not change the transfer's pause state.")
+        );
     }
     Ok(())
 }
@@ -109,24 +112,24 @@ pub(crate) fn json_progress(bytes: &[u8]) -> Option<(u64, Option<u64>)> {
 
 pub(super) fn upload_size(path: &Path, depth: usize, control: &TransferControl) -> Result<u64> {
     control.checkpoint()?;
-    ensure!(depth <= 128, "The upload folder is too deeply nested.");
+    ensure!(depth <= 128, tr!("The upload folder is too deeply nested."));
     let metadata = fs::symlink_metadata(path)?;
     ensure!(
         !crate::platform::is_link(&metadata),
-        "Uploads cannot contain symbolic links."
+        tr!("Uploads cannot contain symbolic links.")
     );
     if metadata.is_file() {
         return Ok(metadata.len());
     }
     ensure!(
         metadata.is_dir(),
-        "Choose a regular file or folder to upload."
+        tr!("Choose a regular file or folder to upload.")
     );
     let mut total = 0u64;
     for child in fs::read_dir(path)? {
         total = total
             .checked_add(upload_size(&child?.path(), depth + 1, control)?)
-            .ok_or_else(|| anyhow!("This upload is too large."))?;
+            .ok_or_else(|| anyhow!(tr!("This upload is too large.")))?;
     }
     Ok(total)
 }

@@ -21,6 +21,16 @@ pub enum Kind {
 }
 
 impl Kind {
+    pub fn display_label(self) -> &'static str {
+        match self {
+            Self::Folder => tr!("Folder"),
+            Self::Video => tr!("Video"),
+            Self::Audio => tr!("Audio"),
+            Self::Image => tr!("Image"),
+            Self::File => tr!("File"),
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Folder => "Folder",
@@ -136,6 +146,14 @@ pub struct Entry {
 }
 
 impl Entry {
+    pub fn display_name(&self) -> &str {
+        if self.id.is_empty() && self.kind == Kind::Folder {
+            tr!("My Drive")
+        } else {
+            &self.name
+        }
+    }
+
     pub fn root() -> Self {
         Self {
             id: String::new(),
@@ -194,9 +212,9 @@ pub(crate) struct CliUnavailable(std::io::ErrorKind);
 impl std::fmt::Display for CliUnavailable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.0 {
-            std::io::ErrorKind::NotFound => f.write_str("The official PikPak CLI was not found on this computer."),
-            std::io::ErrorKind::PermissionDenied => f.write_str("The selected PikPak CLI does not have permission to run."),
-            _ => f.write_str("Could not start the official PikPak CLI. Check that you installed the correct version."),
+            std::io::ErrorKind::NotFound => f.write_str(tr!("The official PikPak CLI was not found on this computer.")),
+            std::io::ErrorKind::PermissionDenied => f.write_str(tr!("The selected PikPak CLI does not have permission to run.")),
+            _ => f.write_str(tr!("Could not start the official PikPak CLI. Check that you installed the correct version.")),
         }
     }
 }
@@ -347,7 +365,7 @@ impl Cloud {
                 if control.cancelled() {
                     let _ = child.kill();
                     let _ = child.wait();
-                    bail!("Transfer cancelled.");
+                    bail!(tr!("Transfer cancelled."));
                 }
                 let should_pause = control.paused();
                 if should_pause != paused {
@@ -377,9 +395,9 @@ impl Cloud {
                 let _ = child.kill();
                 let _ = child.wait();
                 if stop {
-                    bail!("Preview cancelled");
+                    bail!(tr!("Preview cancelled"));
                 }
-                bail!("PikPak did not respond in time. Try again.");
+                bail!(tr!("PikPak did not respond in time. Try again."));
             }
             let interval = if cancelled.is_some() || transfer.is_some() {
                 remaining.min(Duration::from_millis(80))
@@ -425,23 +443,29 @@ impl Cloud {
             };
             let status_code = error.as_ref().and_then(|v| v["status"].as_u64());
             match code {
-                "CONNECTED_APPS_QUOTA_EXCEEDED" => bail!(
+                "CONNECTED_APPS_QUOTA_EXCEEDED" => bail!(tr!(
                     "Connected Apps quota reached. Transfers may be slowed or blocked. Check Account for quota limits."
-                ),
-                "TRANSFER_QUOTA_EXCEEDED" => bail!(
+                )),
+                "TRANSFER_QUOTA_EXCEEDED" => bail!(tr!(
                     "PikPak transfer quota reached. Check your transfer limits before retrying."
-                ),
+                )),
                 "TASK_DAILY_CREATE_LIMIT" | "DAILY_CREATE_LIMIT_FREE" => {
-                    bail!("Daily cloud download limit reached. Try again after the daily reset.")
+                    bail!(tr!(
+                        "Daily cloud download limit reached. Try again after the daily reset."
+                    ))
                 }
                 "FILE_SPACE_NOT_ENOUGH" => {
-                    bail!("Your PikPak drive does not have enough free space.")
+                    bail!(tr!("Your PikPak drive does not have enough free space."))
                 }
                 "TOO_MANY_REQUESTS" | "RATE_LIMITED" => {
-                    bail!("PikPak is rate limiting requests. Wait before retrying.")
+                    bail!(tr!(
+                        "PikPak is rate limiting requests. Wait before retrying."
+                    ))
                 }
                 _ if status_code == Some(429) => {
-                    bail!("PikPak is rate limiting requests. Wait before retrying.")
+                    bail!(tr!(
+                        "PikPak is rate limiting requests. Wait before retrying."
+                    ))
                 }
                 _ => {}
             }
@@ -454,17 +478,21 @@ impl Cloud {
             }
             match code {
                 "UNAUTHENTICATED" | "UNAUTHORIZED" | "TOKEN_EXPIRED" | "TOKEN_REFRESH_FAILED" => {
-                    bail!("Sign in to access your PikPak drive.")
+                    bail!(tr!("Sign in to access your PikPak drive."))
                 }
                 "FILE_NOT_FOUND" | "INVALID_FILE_ID" | "INVALID_PARENT_ID" => {
-                    bail!("This item or destination is no longer available. Refresh and try again.")
+                    bail!(tr!(
+                        "This item or destination is no longer available. Refresh and try again."
+                    ))
                 }
                 "FILE_INVALID_FILE_FILTERS" => {
-                    bail!("PikPak search is unavailable. You can still browse folders.")
+                    bail!(tr!(
+                        "PikPak search is unavailable. You can still browse folders."
+                    ))
                 }
-                _ => bail!(
+                _ => bail!(tr!(
                     "PikPak could not complete this request. Check your connection and try again."
-                ),
+                )),
             }
         }
         Ok(stdout)
@@ -472,7 +500,7 @@ impl Cloud {
 
     pub(crate) fn json<T: for<'de> Deserialize<'de>>(&self, args: Vec<String>) -> Result<T> {
         let bytes = self.execute(&args, Duration::from_secs(25), true)?;
-        serde_json::from_slice(&bytes).context("PikPak returned an unexpected response")
+        serde_json::from_slice(&bytes).context(tr!("PikPak returned an unexpected response"))
     }
 
     pub fn account(&self) -> Result<Option<String>> {
@@ -535,7 +563,9 @@ impl Cloud {
         }
         let data: RawPage = self.json(args)?;
         if !cursor.is_empty() && data.next_page_token.as_deref() == Some(cursor) {
-            bail!("PikPak repeated a listing page. Refresh and try again.");
+            bail!(tr!(
+                "PikPak repeated a listing page. Refresh and try again."
+            ));
         }
         Ok(normalize(data, cursor, query.is_empty()))
     }
@@ -568,7 +598,7 @@ impl Cloud {
         match data["parent_id"].as_str() {
             Some("") => Ok(Entry::root()),
             Some(parent) => self.entry(parent),
-            None => bail!("Folder information unavailable."),
+            None => bail!(tr!("Folder information unavailable.")),
         }
     }
     pub fn entry(&self, id: &str) -> Result<Entry> {
@@ -584,7 +614,7 @@ impl Cloud {
         )
         .entries
         .pop()
-        .context("The file is no longer available.")
+        .context(tr!("The file is no longer available."))
     }
 
     pub fn metadata_page(
@@ -605,7 +635,7 @@ impl Cloud {
         let bytes = self.execute_until(&args, Duration::from_secs(25), true, Some(cancelled))?;
         let batch: RawPage = serde_json::from_slice(&bytes)?;
         if !cursor.is_empty() && batch.next_page_token.as_deref() == Some(cursor) {
-            bail!("PikPak repeated a listing page.");
+            bail!(tr!("PikPak repeated a listing page."));
         }
         Ok(normalize(batch, cursor, false))
     }
@@ -632,7 +662,9 @@ impl Cloud {
         )?;
         let batch: RawPage = serde_json::from_slice(&bytes)?;
         if !cursor.is_empty() && batch.next_page_token.as_deref() == Some(cursor) {
-            bail!("PikPak repeated a listing page. Refresh and try again.");
+            bail!(tr!(
+                "PikPak repeated a listing page. Refresh and try again."
+            ));
         }
         Ok(normalize(batch, cursor, true))
     }
@@ -653,8 +685,8 @@ impl Cloud {
             id.into(),
         ];
         let bytes = self.execute_until(&args, Duration::from_secs(25), true, cancelled)?;
-        let data: Value =
-            serde_json::from_slice(&bytes).context("PikPak returned an unexpected response")?;
+        let data: Value = serde_json::from_slice(&bytes)
+            .context(tr!("PikPak returned an unexpected response"))?;
         let source = |name: &str| data[name].as_str().and_then(https_url);
         Ok(Sources {
             stream: source("play_url"),

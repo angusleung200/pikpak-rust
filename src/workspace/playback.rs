@@ -12,6 +12,41 @@ const QUALITY_GRACE: Duration = Duration::from_secs(3);
 const RATES: [f64; 6] = [1.0, 0.5, 0.75, 1.25, 1.5, 2.0];
 use std::rc::Weak;
 
+fn file_metadata(entry: &Entry) -> SharedString {
+    let mut metadata = vec![entry.kind.display_label().to_owned(), entry.size.clone()];
+    let modified = entry.modified_label();
+    if !modified.is_empty() {
+        metadata.push(tr!("Modified {}", modified));
+    }
+    metadata.retain(|s| !s.is_empty());
+    metadata.join("  ·  ").into()
+}
+
+// Track names are produced by media::track_name. Preserve the track number
+// and the language code supplied by the stream.
+fn track_labels(tracks: &ModelRc<SharedString>, subtitles: bool) -> ModelRc<SharedString> {
+    let kind = if subtitles {
+        tr!("Subtitle")
+    } else {
+        tr!("Audio")
+    };
+    model(
+        tracks
+            .iter()
+            .enumerate()
+            .map(|(i, text)| {
+                if subtitles && i == 0 {
+                    return tr!("Subtitles off").into();
+                }
+                match text.split_once(' ') {
+                    Some((_, suffix)) => format!("{kind} {suffix}").into(),
+                    None => text,
+                }
+            })
+            .collect(),
+    )
+}
+
 enum Response {
     Source(Result<Sources>),
     Picture(Result<Pixels>),
@@ -307,7 +342,7 @@ impl Session {
         deck.set_audio_index(0);
         deck.set_sub_index(0);
         deck.set_player_title(entry.name.as_str().into());
-        deck.set_player_status("Opening…".into());
+        deck.set_player_status(tr!("Opening…").into());
         deck.set_buffer_percent(100);
         deck.set_read_speed("".into());
         deck.set_seek_preview(Default::default());
@@ -331,7 +366,7 @@ impl Session {
                 Response::Picture(source.and_then(|sources| {
                     let url = sources
                         .original
-                        .ok_or_else(|| anyhow::anyhow!("Full image unavailable"))?;
+                        .ok_or_else(|| anyhow::anyhow!(tr!("Full image unavailable")))?;
                     remote_image(&http, url, 1920, 1080)
                 }))
             } else {
@@ -348,7 +383,7 @@ impl Session {
         let Some(choice) = self.choices.get(self.quality_index) else {
             self.player_failed = true;
             self.transport(app)
-                .set_player_status("PikPak did not return a playable source.".into());
+                .set_player_status(tr!("PikPak did not return a playable source.").into());
             return;
         };
         let url = choice.playback_url().clone();
@@ -474,6 +509,32 @@ impl Session {
         self.resume_until = None;
     }
 
+    pub(super) fn refresh_language(&self, app: &Workspace, old: Language) {
+        let deck = self.transport(app);
+        let status = deck.get_player_status();
+        // Keep the state codes used by Transport for playback controls.
+        if !matches!(
+            status.as_str(),
+            "Seeking…" | "Finished" | "Paused" | "Buffering…"
+        ) {
+            deck.set_player_status(old.refresh_status(&status));
+        }
+        if !self.choices.is_empty() {
+            self.publish_choices(app);
+        }
+        if let (Some(window), Some(entry)) = (&self.window, &self.current)
+            && window.get_details_only()
+        {
+            window.set_metadata(file_metadata(entry));
+        }
+        if deck.get_audio().row_count() > 0 {
+            deck.set_audio(track_labels(&deck.get_audio(), false));
+        }
+        if deck.get_subtitles().row_count() > 0 {
+            deck.set_subtitles(track_labels(&deck.get_subtitles(), true));
+        }
+    }
+
     fn publish_choices(&self, app: &Workspace) {
         let deck = self.transport(app);
         deck.set_auto_available(
@@ -486,7 +547,7 @@ impl Session {
         deck.set_qualities(model(
             self.choices
                 .iter()
-                .map(|q| SharedString::from(q.label.as_str()))
+                .map(|q| SharedString::from(q.label()))
                 .collect(),
         ));
         deck.set_quality_index(
@@ -539,8 +600,8 @@ impl Session {
         self.command(Control::SetPlaying(false));
         deck.set_checking(true);
         deck.set_quality_index(index as i32);
-        deck.set_quality_note(format!("Switching to {}…", choice.label).into());
-        deck.set_player_status("Switching quality…".into());
+        deck.set_quality_note(tr!("Switching to {}…", choice.label()).into());
+        deck.set_player_status(tr!("Switching quality…").into());
         self.checking = Some(check);
     }
 
@@ -600,17 +661,17 @@ impl Session {
             match result {
                 None => {}
                 Some(Checked::Preparing) => {
-                    deck.set_quality_note("Preparing temporary copy…".into())
+                    deck.set_quality_note(tr!("Preparing temporary copy…").into())
                 }
                 Some(Checked::Progress(percent)) => {
-                    deck.set_quality_note(format!("Preparing… {percent}%").into())
+                    deck.set_quality_note(tr!("Preparing… {}%", percent).into())
                 }
                 Some(Checked::Failed) => {
                     self.adaptive.reject(index);
                     self.adaptive.reset(Instant::now(), 10);
                     self.cancel_switch(app);
                     self.transport(app)
-                        .invoke_feedback("Quality unavailable · kept previous stream".into());
+                        .invoke_feedback(tr!("Quality unavailable · kept previous stream").into());
                 }
                 Some(Checked::Ready(mut ready)) => {
                     if deck.get_sequential() {
@@ -623,7 +684,7 @@ impl Session {
                     deck.set_buffer_spans(model(Vec::new()));
                     if deck.get_adaptive() {
                         deck.invoke_feedback(
-                            format!("Auto  ·  {}", self.choices[index].label).into(),
+                            tr!("Auto  ·  {}", self.choices[index].label()).into(),
                         );
                     }
                     deck.set_audio_index(0);
@@ -673,13 +734,13 @@ impl Session {
                     let deck = self.transport(app);
                     deck.set_sub_index(0);
                     deck.set_caption_name(captions.name.as_str().into());
-                    deck.invoke_feedback("Subtitles loaded".into());
+                    deck.invoke_feedback(tr!("Subtitles loaded").into());
                     self.command(Control::Subtitle(0));
                     self.captions = captions;
                 }
                 Ok(Err(_)) => self
                     .transport(app)
-                    .invoke_feedback("Check the SRT / VTT file".into()),
+                    .invoke_feedback(tr!("Check the SRT / VTT file").into()),
                 Err(mpsc::TryRecvError::Empty) => self.caption_rx = Some(rx),
                 _ => {}
             }
@@ -788,12 +849,12 @@ impl Session {
                     self.transport(app).set_show_frame(true);
                     self.transport(app).set_loading_source(false);
                     self.transport(app)
-                        .set_player_status("Image preview".into());
+                        .set_player_status(tr!("Image preview").into());
                 }
                 Err(_) => {
                     self.player_failed = true;
                     self.transport(app)
-                        .set_player_status("Image preview unavailable.".into());
+                        .set_player_status(tr!("Image preview unavailable.").into());
                 }
             },
         }
@@ -807,7 +868,7 @@ impl Session {
                 Err(mpsc::TryRecvError::Empty) => self.pending = Some(pending),
                 Err(mpsc::TryRecvError::Disconnected) => self.receive(
                     app,
-                    Response::Source(Err(anyhow::anyhow!("Could not open the file."))),
+                    Response::Source(Err(anyhow::anyhow!(tr!("Could not open the file.")))),
                 ),
             }
         }
@@ -830,9 +891,9 @@ impl Session {
                         self.serial += 1;
                         self.resume_at = self.seek.take().map(|seek| seek.target).or(start.resume);
                         self.rate_pending = true;
-                        let label = &self.choices[index].label;
+                        let label = &self.choices[index].label();
                         self.transport(app)
-                            .invoke_feedback(format!("Trying {label}").into());
+                            .invoke_feedback(tr!("Trying {}", label).into());
                     }
                     self.quality_index = index;
                     self.publish_choices(app);
@@ -844,7 +905,7 @@ impl Session {
                     let message = start
                         .error
                         .take()
-                        .unwrap_or_else(|| "Could not open a playable stream.".into());
+                        .unwrap_or_else(|| tr!("Could not open a playable stream.").into());
                     self.opening = None;
                     self.remember_interruption(self.transport(app).get_position());
                     self.command(Control::Stop);
@@ -862,7 +923,7 @@ impl Session {
             self.transport(app).set_resume_from("".into());
             self.transport(app).set_loading_source(false);
             self.transport(app)
-                .invoke_feedback("Resume unavailable".into());
+                .invoke_feedback(tr!("Resume unavailable").into());
             self.command(Control::SetPlaying(!self.paused));
         }
         let Some(player) = &self.player else { return };
@@ -883,7 +944,7 @@ impl Session {
                     deck.set_speed_index(0);
                     deck.set_resume_from("".into());
                     if restoring {
-                        deck.invoke_feedback("Resume unavailable on this stream".into());
+                        deck.invoke_feedback(tr!("Resume unavailable on this stream").into());
                         self.command(Control::SetPlaying(!self.paused));
                     }
                 }
@@ -1005,7 +1066,7 @@ impl Session {
                         RATES.iter().position(|&r| r == retained).unwrap_or(0) as i32;
                     self.transport(app).set_speed_index(self.preferred_speed);
                     self.transport(app)
-                        .invoke_feedback("Speed unavailable".into());
+                        .invoke_feedback(tr!("Speed unavailable").into());
                 }
                 Playback::Ended { serial } if serial == self.serial => {
                     self.finished = true;
@@ -1016,7 +1077,7 @@ impl Session {
                     self.seek = None;
                     self.transport(app).set_seek_preview(Default::default());
                     self.transport(app)
-                        .invoke_feedback("Cannot seek this stream".into());
+                        .invoke_feedback(tr!("Cannot seek this stream").into());
                 }
                 Playback::Tracks {
                     serial,
@@ -1238,7 +1299,7 @@ impl Controller {
             return;
         };
         if !session.has_video() {
-            self.notice(app, "Open a video before adding subtitles.".into());
+            self.notice(app, tr!("Open a video before adding subtitles.").into());
             return;
         }
         let (tx, rx) = mpsc::channel();
@@ -1246,7 +1307,7 @@ impl Controller {
         std::thread::spawn(move || {
             let path = path.or_else(|| {
                 rfd::FileDialog::new()
-                    .add_filter("Subtitles", &["srt", "vtt"])
+                    .add_filter(tr!("Subtitles"), &["srt", "vtt"])
                     .pick_file()
             });
             let _ = tx.send(path.as_deref().map(Captions::load).transpose());
@@ -1350,13 +1411,7 @@ impl Controller {
         let details = entry.kind == Kind::File;
         window.set_details_only(details);
         if details {
-            let mut metadata = vec![entry.kind.label().to_owned(), entry.size.clone()];
-            let modified = entry.modified_label();
-            if !modified.is_empty() {
-                metadata.push(format!("Modified {modified}"));
-            }
-            metadata.retain(|s| !s.is_empty());
-            window.set_metadata(metadata.join("  ·  ").into());
+            window.set_metadata(file_metadata(&entry));
         }
         let deck = window.global::<Transport>();
         deck.set_player_title(entry.name.as_str().into());
@@ -1392,7 +1447,10 @@ impl Controller {
                 let mut state = state.borrow_mut();
                 let tools = app.global::<Tools>();
                 if state.busy || app.get_modal_open() || tools.get_working() {
-                    state.notice(&app, "Finish the current action before downloading.".into());
+                    state.notice(
+                        &app,
+                        tr!("Finish the current action before downloading.").into(),
+                    );
                     return;
                 }
                 if let Some(entry) = state.viewers.get(&id).and_then(|s| s.current.clone()) {
@@ -1465,7 +1523,7 @@ impl Controller {
                 let playing = !session.paused;
                 let deck = session.transport(&app);
                 deck.set_is_playing(playing);
-                deck.invoke_feedback(if playing { "Play" } else { "Pause" }.into());
+                deck.invoke_feedback(if playing { tr!("Play") } else { tr!("Pause") }.into());
                 session.command(Control::SetPlaying(
                     playing && !session.scrub_hold && session.checking.is_none(),
                 ));

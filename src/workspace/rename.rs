@@ -46,14 +46,14 @@ impl Rules {
             let start = ui
                 .get_start()
                 .parse::<u64>()
-                .map_err(|_| anyhow::anyhow!("Enter a nonnegative starting number."))?;
+                .map_err(|_| anyhow::anyhow!(tr!("Enter a nonnegative starting number.")))?;
             let padding = ui
                 .get_padding()
                 .parse::<usize>()
-                .map_err(|_| anyhow::anyhow!("Padding must be between 1 and 12."))?;
+                .map_err(|_| anyhow::anyhow!(tr!("Padding must be between 1 and 12.")))?;
             ensure!(
                 (1..=12).contains(&padding),
-                "Padding must be between 1 and 12."
+                tr!("Padding must be between 1 and 12.")
             );
             Some((start, padding))
         } else {
@@ -90,7 +90,7 @@ impl Rules {
                 "{:0width$}",
                 start
                     .checked_add(index as u64)
-                    .ok_or_else(|| anyhow::anyhow!("Number sequence is too large."))?
+                    .ok_or_else(|| anyhow::anyhow!(tr!("Number sequence is too large.")))?
             ),
             None => String::new(),
         };
@@ -102,7 +102,7 @@ impl Rules {
                 && name != ".."
                 && !name.contains(['/', '\\'])
                 && !name.chars().any(char::is_control),
-            "Names must be 1–255 bytes without slashes or control characters."
+            tr!("Names must be 1–255 bytes without slashes or control characters.")
         );
         Ok(name)
     }
@@ -124,17 +124,17 @@ fn validate(plan: &[(Entry, String)], listing: &[Entry]) -> Result<()> {
     for (entry, name) in plan {
         ensure!(
             current.get(entry.id.as_str()) == Some(&entry.name.as_str()),
-            "An item changed or left this folder. Close and reopen batch rename."
+            tr!("An item changed or left this folder. Close and reopen batch rename.")
         );
         ensure!(
             targets.insert(name.to_lowercase()),
-            "Two items would have the same name."
+            tr!("Two items would have the same name.")
         );
         ensure!(
             existing
                 .get(&name.to_lowercase())
                 .is_none_or(|id| *id == Some(entry.id.as_str())),
-            "A proposed name is already used in this folder. Rename in separate steps."
+            tr!("A proposed name is already used in this folder. Rename in separate steps.")
         );
     }
     Ok(())
@@ -145,7 +145,7 @@ fn list_all(cloud: &Cloud, folder: &str, cancel: &AtomicBool) -> Result<Vec<Entr
     let mut cursor = String::new();
     let mut seen = HashSet::new();
     loop {
-        ensure!(!cancel.load(Ordering::Relaxed), "Rename canceled.");
+        ensure!(!cancel.load(Ordering::Relaxed), tr!("Rename canceled."));
         let page = cloud.list(folder, "", &cursor, false, 500)?;
         result.extend(page.entries);
         if page.next.is_empty() {
@@ -153,7 +153,7 @@ fn list_all(cloud: &Cloud, folder: &str, cancel: &AtomicBool) -> Result<Vec<Entr
         }
         ensure!(
             seen.insert(page.next.clone()),
-            "PikPak repeated a listing page."
+            tr!("PikPak repeated a listing page.")
         );
         cursor = page.next;
     }
@@ -178,18 +178,19 @@ impl Controller {
         ui.set_started(false);
         if !self.location.query.is_empty() || self.location.filters.active() {
             ui.set_error(
-                "Open the containing folder without search or filters before batch rename.".into(),
+                tr!("Open the containing folder without search or filters before batch rename.")
+                    .into(),
             );
             return;
         }
         if entries.len() < 2 {
-            ui.set_error("Select at least two items to batch rename.".into());
+            ui.set_error(tr!("Select at least two items to batch rename.").into());
             return;
         }
         self.rename.entries = entries;
         self.rename.folder = self.location.folder.clone();
         ui.set_working(true);
-        ui.set_note("Checking all names in this folder…".into());
+        ui.set_note(tr!("Checking all names in this folder…").into());
         let cloud = self.cloud.clone();
         let folder = self.rename.folder.clone();
         let cancel = self.rename.cancel.clone();
@@ -236,9 +237,9 @@ impl Controller {
                             before: e.name.as_str().into(),
                             after: n.as_str().into(),
                             status: if e.name == *n {
-                                "Unchanged".into()
+                                tr!("Unchanged").into()
                             } else {
-                                "Ready".into()
+                                tr!("Ready").into()
                             },
                         })
                         .collect(),
@@ -249,7 +250,7 @@ impl Controller {
                             let changes = plan.iter().filter(|(e, n)| e.name != *n).count();
                             ui.set_ready(changes > 0);
                             ui.set_note(
-                                format!("{changes} changes. Review the preview before renaming.")
+                                tr!("{} changes. Review the preview before renaming.", changes)
                                     .into(),
                             );
                         }
@@ -284,7 +285,7 @@ impl Controller {
         ui.set_working(true);
         ui.set_ready(false);
         ui.set_error("".into());
-        ui.set_note("Renaming…".into());
+        ui.set_note(tr!("Renaming…").into());
         let cloud = self.cloud.clone();
         let folder = self.rename.folder.clone();
         let cancel = self.rename.cancel.clone();
@@ -297,7 +298,7 @@ impl Controller {
                 validate(&plan, &listing)?;
                 for (entry, name) in plan {
                     if cancel.load(Ordering::Relaxed) {
-                        bail!("Rename canceled.");
+                        bail!(tr!("Rename canceled."));
                     }
                     cloud.perform(Action::Rename {
                         id: entry.id.clone(),
@@ -329,7 +330,7 @@ impl Controller {
                 self.preview_rename(app);
             }
             Reply::Listed(Err(error)) => {
-                ui.set_note("Close and reopen to retry the folder check.".into());
+                ui.set_note(tr!("Close and reopen to retry the folder check.").into());
                 ui.set_error(error.to_string().into());
             }
             Reply::Done(done, result) => {
@@ -347,24 +348,24 @@ impl Controller {
                             before: e.name.as_str().into(),
                             after: n.as_str().into(),
                             status: if self.rename.completed.contains(&e.id) {
-                                "Renamed".into()
+                                tr!("Renamed").into()
                             } else if e.name == *n {
-                                "Unchanged".into()
+                                tr!("Unchanged").into()
                             } else {
-                                "Pending".into()
+                                tr!("Pending").into()
                             },
                         })
                         .collect(),
                 ));
                 ui.set_note(
-                    format!(
+                    tr!(
                         "{} items renamed. Completed items are skipped on retry.",
                         self.rename.completed.len()
                     )
                     .into(),
                 );
                 if let Err(error) = result {
-                    ui.set_error(format!("{error} Resolve the error, then retry. File management permission may need authorization from Account.").into());
+                    ui.set_error(tr!("{} Resolve the error, then retry. File management permission may need authorization from Account.", error).into());
                     ui.set_ready(true);
                 }
             }

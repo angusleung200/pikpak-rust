@@ -84,11 +84,11 @@ impl Index {
             let entry = &row.item;
             ensure!(
                 !entry.id.is_empty() && ids.insert(entry.id.clone(), i).is_none(),
-                "Invalid local index."
+                tr!("Invalid local index.")
             );
             let parent = paths
                 .get(&row.parent)
-                .context("Invalid folder in local index.")?;
+                .context(tr!("Invalid folder in local index."))?;
             search.push(entry.name.to_lowercase());
             if entry.kind == Kind::Folder {
                 let path = format!("{parent} / {}", entry.name);
@@ -183,7 +183,7 @@ fn scan(
         let mut token = String::new();
         let mut cursors = HashSet::new();
         loop {
-            ensure!(!stop.load(Ordering::Acquire), "Scan cancelled.");
+            ensure!(!stop.load(Ordering::Acquire), tr!("Scan cancelled."));
             let page = list(&parent, &token)?;
             for item in page.entries {
                 if item.id.is_empty() || !seen.insert(item.id.clone()) {
@@ -203,7 +203,7 @@ fn scan(
             }
             ensure!(
                 cursors.insert(page.next.clone()),
-                "PikPak repeated a page. Try refreshing."
+                tr!("PikPak repeated a page. Try refreshing.")
             );
             token = page.next;
         }
@@ -220,7 +220,7 @@ fn index_path(profile: &Path, account: &str) -> PathBuf {
 }
 
 fn publish(path: &Path, index: &Index, token: &AtomicBool, lock: &Mutex<()>) -> Result<()> {
-    let dir = path.parent().context("Index directory unavailable")?;
+    let dir = path.parent().context(tr!("Index directory unavailable"))?;
     crate::platform::directory().recursive(true).create(dir)?;
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     {
@@ -230,7 +230,7 @@ fn publish(path: &Path, index: &Index, token: &AtomicBool, lock: &Mutex<()>) -> 
         output.flush()?;
     }
     let _guard = lock.lock().unwrap();
-    ensure!(!token.load(Ordering::Acquire), "Scan cancelled.");
+    ensure!(!token.load(Ordering::Acquire), tr!("Scan cancelled."));
     tmp.persist(path)?;
     Ok(())
 }
@@ -262,6 +262,39 @@ impl Drop for Catalog {
 }
 
 impl Catalog {
+    fn show_summary(&self, ui: &IndexTools) {
+        let note = if let Some(data) = &self.data {
+            let date = gio::glib::DateTime::from_unix_local(data.snapshot.created)
+                .ok()
+                .and_then(|d| d.format("%Y-%m-%d %H:%M").ok())
+                .map(|s| s.to_string())
+                .unwrap_or_default();
+            tr!(
+                "{} items   ·   {}{}",
+                data.snapshot.entries.len(),
+                date,
+                if self.stale {
+                    tr!("  ·  Refresh needed")
+                } else {
+                    ""
+                }
+            )
+        } else {
+            tr!("Build a local index to search My Drive.").to_owned()
+        };
+        ui.set_note(note.into());
+    }
+
+    pub(super) fn refresh_language(&mut self, app: &Workspace, previous: Language) {
+        let ui = app.global::<IndexTools>();
+        if self.loading.is_none() && self.data.is_some() {
+            self.show_summary(&ui);
+            self.page(app, 0);
+        } else {
+            ui.set_note(previous.refresh_status(&ui.get_note()));
+        }
+    }
+
     pub(super) fn restore(&mut self, app: &Workspace, profile: &Path, account: &str) {
         self.cancel.store(true, Ordering::Release);
         let gate = self.guard.clone();
@@ -280,7 +313,7 @@ impl Catalog {
         ui.set_can_back(false);
         ui.set_can_next(false);
         ui.set_working(true);
-        ui.set_note("Loading local index…".into());
+        ui.set_note(tr!("Loading local index…").into());
         thread::spawn(move || {
             let read = || -> Result<Option<Arc<Index>>> {
                 let file = {
@@ -294,7 +327,7 @@ impl Catalog {
                 Ok(Some(Arc::new(Index::build(snapshot)?)))
             };
             let _ = send.send(Update::Complete(read().map_err(|_| {
-                anyhow::anyhow!("Cannot read the local index. Rebuild it to continue.")
+                anyhow::anyhow!(tr!("Cannot read the local index. Rebuild it to continue."))
             })));
         });
     }
@@ -305,7 +338,7 @@ impl Catalog {
         }
         let ui = app.global::<IndexTools>();
         ui.set_working(true);
-        ui.set_note("Scanning My Drive…".into());
+        ui.set_note(tr!("Scanning My Drive…").into());
         self.cancel = Arc::new(AtomicBool::new(false));
         let stop = self.cancel.clone();
         let gate = self.guard.clone();
@@ -328,10 +361,10 @@ impl Catalog {
                         }
                     },
                 )?;
-                ensure!(!cancelled(), "Scan cancelled.");
+                ensure!(!cancelled(), tr!("Scan cancelled."));
                 let index = Index::build(snapshot)?;
                 publish(&path, &index, &stop, &gate)
-                    .context("Could not save the index. Check free space.")?;
+                    .context(tr!("Could not save the index. Check free space."))?;
                 Ok(Some(Arc::new(index)))
             };
             let _ = sender.send(Update::Complete(run()));
@@ -344,9 +377,9 @@ impl Catalog {
         let ui = app.global::<IndexTools>();
         ui.set_working(false);
         ui.set_note(if self.stale {
-            "Scan cancelled · previous index kept · refresh needed.".into()
+            tr!("Scan cancelled · previous index kept · refresh needed.").into()
         } else {
-            "Scan cancelled. Results use the last completed scan.".into()
+            tr!("Scan cancelled. Results use the last completed scan.").into()
         });
     }
 
@@ -359,7 +392,7 @@ impl Catalog {
             if let Err(err) = std::fs::remove_file(&path)
                 && err.kind() != std::io::ErrorKind::NotFound
             {
-                app.set_status("Unable to remove the saved index.".into());
+                app.set_status(tr!("Unable to remove the saved index.").into());
             }
         }
         *self = Self::default();
@@ -381,7 +414,7 @@ impl Catalog {
         self.changed_during_scan |= self.loading.is_some();
         if self.data.is_some() && self.loading.is_none() {
             app.global::<IndexTools>()
-                .set_note("Drive changed · refresh the index for current results.".into());
+                .set_note(tr!("Drive changed · refresh the index for current results.").into());
         }
     }
 
@@ -395,7 +428,7 @@ impl Catalog {
         ui.set_can_back(false);
         ui.set_can_next(false);
         ui.set_summary(if self.data.is_some() {
-            "Searching…".into()
+            tr!("Searching…").into()
         } else {
             "".into()
         });
@@ -420,7 +453,7 @@ impl Catalog {
                 let record = &data.snapshot.entries[row];
                 let item = &record.item;
                 let detail = match group {
-                    Some(id) => format!(
+                    Some(id) => tr!(
                         "Group {}  ·  {} copies  ·  {}",
                         id + 1,
                         data.groups[id].len(),
@@ -430,10 +463,10 @@ impl Catalog {
                         .created
                         .and_then(|at| gio::glib::DateTime::from_unix_local(at).ok())
                         .and_then(|date| date.format("%Y-%m-%d %H:%M").ok())
-                        .map(|date| format!("Added {date}"))
-                        .unwrap_or_else(|| "Creation date unreported".to_owned()),
-                    None if item.kind == Kind::Folder => "Folder".to_string(),
-                    None => format!("{}   {}", item.kind.label(), item.size),
+                        .map(|date| tr!("Added {}", date))
+                        .unwrap_or_else(|| tr!("Creation date unreported").to_owned()),
+                    None if item.kind == Kind::Folder => tr!("Folder").to_string(),
+                    None => format!("{}   {}", item.kind.display_label(), item.size),
                 };
                 IndexRow {
                     id: item.id.as_str().into(),
@@ -441,7 +474,9 @@ impl Catalog {
                     folder: item.kind == Kind::Folder,
                     detail: detail.into(),
                     group: group.map_or(0, |i| (i + 1) as i32),
-                    path: data.paths[&record.parent].as_str().into(),
+                    path: data.paths[&record.parent]
+                        .replacen("My Drive", tr!("My Drive"), 1)
+                        .into(),
                 }
             })
             .collect();
@@ -449,29 +484,31 @@ impl Catalog {
         ui.set_can_back(self.offset > 0);
         ui.set_can_next(self.offset + PAGE < count);
         let scope = if View::from_ui(ui.get_view()) == View::Duplicates {
-            format!(
+            tr!(
                 "{} groups · {} extra · {} skipped",
                 self.results.groups,
                 crate::cloud::format_size(self.results.extra),
                 data.missing
             )
         } else if View::from_ui(ui.get_view()) == View::Recent {
-            format!(
+            tr!(
                 "Newest first · {} creation dates unreported",
                 self.results.undated
             )
         } else if View::from_ui(ui.get_view()) == View::Starred {
-            "Starred files in the last scan".to_owned()
+            tr!("Starred files in the last scan").to_owned()
         } else {
-            format!("{count} matches")
+            tr!("{} matches", count)
         };
         ui.set_summary(if count == 0 {
-            format!("No matches  ·  {scope}").into()
+            tr!("No matches  ·  {}", scope).into()
         } else {
-            format!(
-                "{}–{} of {count}   ·   {scope}",
+            tr!(
+                "{}–{} of {}   ·   {}",
                 self.offset + 1,
-                (self.offset + PAGE).min(count)
+                (self.offset + PAGE).min(count),
+                count,
+                scope
             )
             .into()
         });
@@ -485,7 +522,7 @@ impl Catalog {
         {
             match update {
                 Update::Progress(count, folders) => ui.set_note(
-                    format!("Scanning…  {count} items  ·  {folders} folders checked").into(),
+                    tr!("Scanning…  {} items  ·  {} folders checked", count, folders).into(),
                 ),
                 Update::Complete(result) => {
                     self.loading = None;
@@ -500,35 +537,20 @@ impl Catalog {
                             self.data = data;
                             ui.set_rows(model(Vec::new()));
                             ui.set_ready(self.data.is_some());
-                            let note = if let Some(data) = &self.data {
-                                let date =
-                                    gio::glib::DateTime::from_unix_local(data.snapshot.created)
-                                        .ok()
-                                        .and_then(|d| d.format("%Y-%m-%d %H:%M").ok())
-                                        .map(|s| s.to_string())
-                                        .unwrap_or_default();
-                                format!(
-                                    "{} items   ·   {}{}",
-                                    data.snapshot.entries.len(),
-                                    date,
-                                    if self.stale {
-                                        "  ·  Refresh needed"
-                                    } else {
-                                        ""
-                                    }
-                                )
-                            } else {
-                                "Build a local index to search My Drive.".to_owned()
-                            };
-                            ui.set_note(note.into());
+                            self.show_summary(&ui);
                             if ui.get_shown() {
                                 self.search(app);
                             }
                         }
                         Err(e) => ui.set_note(if self.data.is_some() {
-                            format!(
-                                "{e} · Previous index kept{}",
-                                if self.stale { " · refresh needed" } else { "" }
+                            tr!(
+                                "{} · Previous index kept{}",
+                                e,
+                                if self.stale {
+                                    tr!(" · refresh needed")
+                                } else {
+                                    ""
+                                }
                             )
                             .into()
                         } else {

@@ -104,7 +104,7 @@ pub(super) fn platform_hint() -> String {
     } else if cfg!(target_os = "macos") {
         "macOS"
     } else {
-        "Ubuntu 24.04"
+        "Ubuntu"
     };
     let cpu = if cfg!(target_arch = "aarch64") {
         "ARM64"

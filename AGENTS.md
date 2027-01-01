@@ -66,6 +66,8 @@ Use `@tr("...")` for Slint interface text and `tr!("...")` for Rust messages. Ke
 
 Run `python3 -B tests/test_bundle.py` and `cargo build --release --locked`. On Ubuntu amd64 or arm64, run `bash package.sh`. [install.sh](install.sh) writes to the user's desktop and changes the default magnet handler. Use a disposable desktop profile when testing it.
 
+For public Ubuntu packages run `bash packaging/ubuntu-release.sh` on the matching Ubuntu 24.04 architecture with Docker available. It bundles the two native playback runtimes and tests the same DEB in clean 24.04 and 26.04 containers. Keep the `base-files` version boundary in [launch.sh](launch.sh) and [bundle.py](packaging/bundle.py) in sync. Use `bash package.sh` alone for a native package for the build host.
+
 The packagers use curl to fetch the official CLI from PikPak. For an offline build, set `PIKPAK_CLI_SOURCE_DIR` to a directory containing the original files named in [pikpak-cli.json](packaging/pikpak-cli.json). Both paths verify SHA-256 before installation. When updating the pin, check all six entries against the matching official release's `checksums.txt`. Keep downloaded binaries out of Git.
 
 Run the packaged executable with `--check-bundle`. This checks GStreamer and runs the packaged CLI with an empty temporary profile. The CLI stays in `runtime/bin` on Windows and Ubuntu, or in `Contents/Helpers` on macOS. Each package includes `PIKPAK-CLI.txt` with the original download URL and checksum. The project's MIT license covers its own code. The official CLI retains its [vendor terms](https://mypikpak.com/en-US/policy/user-agreement).

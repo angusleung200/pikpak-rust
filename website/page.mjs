@@ -11,7 +11,9 @@ export function render({ tag, packages, notes, sums }, language) {
   const canonical = site + path;
   const guide = `${repository}/blob/main/docs/guide${path ? '.' + language : ''}.md`;
   const cli = 'https://mypikpak.com/en-US/cli';
-  const [major, minor] = tag.slice(1).split('.').map(Number);
+  const [major, minor, patch] = tag.slice(1).split('.').map(Number);
+  const supports2604 = major > 0 || minor > 17 || (minor === 17 && patch >= 1);
+  const ubuntu = supports2604 ? 'Ubuntu 24.04 / 26.04' : 'Ubuntu 24.04';
   const bundled = major > 0 || minor >= 14;
   const requirement = bundled ? t(
     'The official PikPak CLI is included. Open PikPak Rust and sign in with your browser.',
@@ -54,15 +56,19 @@ export function render({ tag, packages, notes, sums }, language) {
   const platforms = [
     ['windows', 'Windows', 'ZIP', t('Extract the full ZIP and run <code>pikpak-rust.exe</code>.', '完整解壓縮 ZIP 後，開啟 <code>pikpak-rust.exe</code>。', '完整解压 ZIP 后，打开 <code>pikpak-rust.exe</code>。')],
     ['macos', 'macOS', 'DMG', t('Open the DMG and drag PikPak Rust to Applications.', '開啟 DMG，將 PikPak Rust 拖入「應用程式」。', '打开 DMG，将 PikPak Rust 拖入「应用程序」。')],
-    ['ubuntu', 'Ubuntu 24.04', 'DEB', t('Open the DEB in App Center and choose Install.', '在應用程式中心開啟 DEB，然後選擇「安裝」。', '在应用中心打开 DEB，然后选择「安装」。')],
+    ['ubuntu', 'Ubuntu', 'DEB', t(
+      `On ${ubuntu}, open the DEB in App Center and choose Install.`,
+      `適用於 ${ubuntu}。在應用程式中心開啟 DEB，選擇「安裝」。`,
+      `适用于 ${ubuntu}。在应用中心打开 DEB，选择“安装”。`
+    )],
   ];
 
   function packageLinks([os, name, format, install]) {
     const cpu = os === 'macos'
       ? { arm64: t('Apple silicon', 'Apple 晶片', 'Apple 芯片'), x64: 'Intel' }
       : { x64: 'x64', arm64: 'ARM64' };
-    const action = t(`Download for ${os === 'ubuntu' ? 'Ubuntu' : name}`, `下載 ${os === 'ubuntu' ? 'Ubuntu' : name} 版`, `下载 ${os === 'ubuntu' ? 'Ubuntu' : name} 版`);
-    return `<article class="package" id="pkg-${os}" tabindex="-1" data-os="${os}" data-action="${action}">
+    const action = t(`Download for ${name}`, `下載 ${name} 版`, `下载 ${name} 版`);
+    return `<article class="package" id="pkg-${os}" tabindex="-1" data-os="${os}" data-action="${action}" data-system="${os === 'ubuntu' ? ubuntu : ''}">
       <h3>${icon(os)}<span>${name}</span><small>${format}</small></h3>
       <p>${install}</p>
       ${Object.entries(cpu).map(([arch, label]) => {
@@ -95,8 +101,8 @@ export function render({ tag, packages, notes, sums }, language) {
         '打开 <strong>About</strong>，选择 <strong>Check for updates</strong>。从 v0.16.0 起，点击 <strong>Update &amp; restart</strong> 即可自动下载、验证、安装新版并重启。系统可能要求授权。旧版用户首次升级仍需手动完成安装。'
       )],
     [t('Which build fits my computer?', '如何選擇適合的版本？', '如何选择适合的版本？'),
-      t('On a Mac, check About This Mac for an Apple chip or Intel processor. On Windows, check System type under Settings → System → About. Choose x64 for Intel or AMD, and ARM64 for Arm. On Ubuntu 24.04, <code>uname -m</code> shows <code>x86_64</code> for x64 or <code>aarch64</code> for ARM64.',
-        '在 Mac 上，請從「關於這台 Mac」查看是 Apple 晶片還是 Intel 處理器。Windows 請到「設定 → 系統 → 關於」查看系統類型。Intel 或 AMD 請選 x64，Arm 請選 ARM64。在 Ubuntu 24.04 執行 <code>uname -m</code>，<code>x86_64</code> 對應 x64，<code>aarch64</code> 對應 ARM64。', '在 Mac 上，请从「关于这台 Mac」查看是 Apple 芯片还是 Intel 处理器。Windows 请到「设置 → 系统 → 关于」查看系统类型。Intel 或 AMD 请选 x64，Arm 请选 ARM64。在 Ubuntu 24.04 运行 <code>uname -m</code>，<code>x86_64</code> 对应 x64，<code>aarch64</code> 对应 ARM64。')],
+      t('On a Mac, check About This Mac for an Apple chip or Intel processor. On Windows, check System type under Settings → System → About. Choose x64 for Intel or AMD, and ARM64 for Arm. On Ubuntu, <code>uname -m</code> shows <code>x86_64</code> for x64 or <code>aarch64</code> for ARM64.',
+        '在 Mac 上，請從「關於這台 Mac」查看是 Apple 晶片還是 Intel 處理器。Windows 請到「設定 → 系統 → 關於」查看系統類型。Intel 或 AMD 請選 x64，Arm 請選 ARM64。在 Ubuntu 執行 <code>uname -m</code>，<code>x86_64</code> 對應 x64，<code>aarch64</code> 對應 ARM64。', '在 Mac 上，请从「关于这台 Mac」查看是 Apple 芯片还是 Intel 处理器。Windows 请到「设置 → 系统 → 关于」查看系统类型。Intel 或 AMD 请选 x64，Arm 请选 ARM64。在 Ubuntu 运行 <code>uname -m</code>，<code>x86_64</code> 对应 x64，<code>aarch64</code> 对应 ARM64。')],
     [t('Why might I see a security warning?', '為何安裝時會出現安全提示？', '为何安装时会出现安全提示？'),
       t(`The Windows and macOS builds are experimental. Windows packages are unsigned. The Mac app has an ad hoc signature and no Apple notarization, so macOS may block it. Compare your download with the <a href="${sums}">release checksums</a> and keep system protections enabled.`,
         `Windows 和 macOS 版本仍在測試。Windows 套件未經簽署。Mac 版採用臨時簽章，未經 Apple 公證，macOS 可能會阻止啟動。請核對<a href="${sums}">發佈版本校驗碼</a>，並保持系統安全防護開啟。`, `Windows 和 macOS 版本仍在测试。Windows 安装包未经签名。Mac 版采用临时签名，未经 Apple 公证，macOS 可能会阻止启动。请核对<a href="${sums}">发布版本校验码</a>，并保持系统安全防护打开。`)],
@@ -120,7 +126,7 @@ export function render({ tag, packages, notes, sums }, language) {
   <script type="application/ld+json">${JSON.stringify({
     '@context': 'https://schema.org', '@type': 'SoftwareApplication',
     name: 'PikPak Rust', description, url: canonical, inLanguage: language,
-    applicationCategory: 'MultimediaApplication', operatingSystem: 'Windows, macOS, Ubuntu 24.04',
+    applicationCategory: 'MultimediaApplication', operatingSystem: `Windows, macOS, ${ubuntu}`,
     softwareVersion: tag.slice(1), downloadUrl: canonical + '#downloads',
     screenshot: site + 'app.png', image: site + 'icon.png', isAccessibleForFree: true,
     license: repository + '/blob/main/LICENSE', offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },

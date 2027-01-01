@@ -30,7 +30,7 @@ detectDevice(navigator).then(({ os, arch }) => {
   primary.setAttribute('aria-label', file.getAttribute('aria-label'));
   file.classList.add('matched');
   platform.textContent = [
-    os === 'ubuntu' ? system : '',
+    group.dataset.system,
     file.querySelector('strong').textContent,
     group.querySelector('small').textContent,
     file.querySelector('span').textContent,

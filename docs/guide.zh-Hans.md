@@ -8,7 +8,7 @@
 
 在准备安装 PikPak Rust 的电脑打开[项目网站](https://angusleung200.github.io/pikpak-rust/zh-Hans/)，核对下载按钮显示的系统和处理器数据。如果浏览器无法识别处理器，请自行选择。
 
-如使用手机或另一台电脑下载，请在[所有版本](https://angusleung200.github.io/pikpak-rust/zh-Hans/#downloads)中选择适合目标电脑的安装包。网站可以识别 Linux，但无法确认发行版和版本号码。请先确认你使用的是 Ubuntu 24.04。
+如使用手机或另一台电脑下载，请在[所有版本](https://angusleung200.github.io/pikpak-rust/zh-Hans/#downloads)中选择适合目标电脑的安装包。网站可以识别 Linux，但无法确认发行版和版本号码。请先确认你使用的是 Ubuntu 24.04 或 26.04。
 
 如从 [GitHub Releases](https://github.com/angusleung200/pikpak-rust/releases) 下载，请在 **Assets** 中找出文件名后缀符合下表的安装包。
 
@@ -16,7 +16,9 @@
 | --- | --- | --- |
 | Windows | `windows-x86_64.zip` | `windows-arm64.zip` |
 | macOS | `macos-x86_64.dmg` | `macos-arm64.dmg` |
-| Ubuntu 24.04 | `amd64.deb` | `arm64.deb` |
+| Ubuntu 24.04 / 26.04 | `amd64.deb` | `arm64.deb` |
+
+**在 Ubuntu 26.04 安装。** 请下载 v0.17.1 或更高版本。处理器相同的两个 Ubuntu 版本共用一个 DEB。如果旧安装包提示缺少 `libavcodec60` 等组件，请重新下载新版，无需降级系统组件。如果已安装个人目录版，请用 **关于 → 检查更新 → 更新并重启**，保留现有启动快捷方式。
 
 如要核对下载文件，请打开同一版本的 `SHA256SUMS`，找出相同文件名的一行，比对 SHA-256 校验码。然后按照[安装和登录步骤](../README.zh-Hans.md#快速开始)操作。
 
@@ -42,7 +44,7 @@ PikPak Rust 默认使用英文。登录前，在右上角的 **Language** 选择
 | --- | --- |
 | Windows | 请先将原 ZIP 完整解压到可写入的文件夹。更新工具会等待旧程序退出，替换安装包中的文件并重启 `pikpak-rust.exe`。旧文件保留在更新文件夹内的 `previous` 目录。 |
 | macOS | 请从可写入的「应用程序」文件夹启动。程序会挂载 DMG、验证新版并替换应用。如果系统阻止安装，可使用已下载的 DMG。 |
-| Ubuntu 24.04 | DEB 安装版会通过 polkit 请求系统授权。使用 `install.sh` 安装的版本会在个人目录更新。 |
+| Ubuntu 24.04 / 26.04 | DEB 安装版会通过 polkit 请求系统授权。使用 `install.sh` 安装的版本会在个人目录更新。 |
 
 程序启动时每 24 小时最多自动查询一次[版本信息](https://angusleung200.github.io/pikpak-rust/latest.json)。取消勾选 **Check on startup, once per day** 可改为手动检查。检查更新本身不会安装新版，也不会发送 PikPak 账号或文件数据。
 
@@ -279,6 +281,8 @@ PIKPAK_MEDIA_CLI="$HOME/Tools/pikpak" pikpak-rust
 如果 `XDG_CONFIG_HOME` 和 `XDG_CACHE_HOME` 设为绝对路径，程序会使用对应的位置。安装脚本会依照 `XDG_DATA_HOME` 设置安装位置。反馈问题时请勿公开配置文件或预览缓存。
 
 ## 版本记录
+
+0.17.1 版的 AMD64 和 ARM64 安装包均新增 Ubuntu 26.04 支持，并保留 Ubuntu 24.04 支持。
 
 0.17.0 版加入英文、繁体中文和简体中文界面，可即时[切换界面语言](#切换界面语言)。
 

@@ -15,7 +15,7 @@
 
 <p align="center">
   <strong>非官方 PikPak 桌面用戶端</strong><br>
-  Windows · macOS · Ubuntu 24.04<br>
+  Windows · macOS · Ubuntu 24.04 / 26.04<br>
   在側欄播放影片時，仍可瀏覽其他資料夾。貼上連結或拖入種子檔即可新增雲端下載。
 </p>
 
@@ -45,7 +45,7 @@ Windows 和 macOS 版本仍在測試。Windows 執行檔未經簽署。Mac 版�
 | --- | --- |
 | [Windows](https://angusleung200.github.io/pikpak-rust/zh-Hant/#pkg-windows) | 將整個 ZIP 解壓縮到新資料夾。所有 DLL 和 `runtime` 資料夾須與 `pikpak-rust.exe` 放在同一目錄。 |
 | [macOS](https://angusleung200.github.io/pikpak-rust/zh-Hant/#pkg-macos) | 開啟 DMG，將 **PikPak Rust** 拖入「應用程式」。 |
-| [Ubuntu 24.04](https://angusleung200.github.io/pikpak-rust/zh-Hant/#pkg-ubuntu) | 在應用程式中心開啟 DEB，然後選擇「安裝」。安裝時可能需要連線取得系統相依套件。 |
+| [Ubuntu 24.04 / 26.04](https://angusleung200.github.io/pikpak-rust/zh-Hant/#pkg-ubuntu) | 在應用程式中心開啟 DEB，然後選擇「安裝」。安裝時可能需要連線取得系統相依套件。Ubuntu 26.04 請使用 v0.17.1 或更新版本。 |
 
 如需其他版本或對應的 `SHA256SUMS` 校驗檔，請前往 [GitHub Releases](https://github.com/angusleung200/pikpak-rust/releases)。[套件選擇指南](docs/guide.zh-Hant.md#選擇安裝套件)列出六款套件的檔名結尾。
 

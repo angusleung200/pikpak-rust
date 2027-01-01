@@ -8,7 +8,7 @@
 
 On the computer where you plan to install PikPak Rust, open the [project website](https://angusleung200.github.io/pikpak-rust/). Check the system and processor shown by the download button. If the browser cannot identify the processor, choose it yourself.
 
-On a phone or a different computer, use [All downloads](https://angusleung200.github.io/pikpak-rust/#downloads). Match the package to the computer that will run the app. For Linux, check that you use Ubuntu 24.04. The website detects Linux but cannot confirm the distribution or version.
+On a phone or a different computer, use [All downloads](https://angusleung200.github.io/pikpak-rust/#downloads). Match the package to the computer that will run the app. For Linux, check that you use Ubuntu 24.04 or 26.04. The website detects Linux but cannot confirm the distribution or version.
 
 If you download from [GitHub Releases](https://github.com/angusleung200/pikpak-rust/releases), look under **Assets** for a filename ending in the text below.
 
@@ -16,7 +16,9 @@ If you download from [GitHub Releases](https://github.com/angusleung200/pikpak-r
 | --- | --- | --- |
 | Windows | `windows-x86_64.zip` | `windows-arm64.zip` |
 | macOS | `macos-x86_64.dmg` | `macos-arm64.dmg` |
-| Ubuntu 24.04 | `amd64.deb` | `arm64.deb` |
+| Ubuntu 24.04 / 26.04 | `amd64.deb` | `arm64.deb` |
+
+**Installing on Ubuntu 26.04.** Download v0.17.1 or later. Each processor has one DEB for both Ubuntu releases. If an older file reports missing libraries such as `libavcodec60`, download the new DEB instead of changing your system libraries. If you already use the per-user installation, choose **About → Check for updates → Update & restart** to keep the existing launcher.
 
 To check your download, compare its SHA-256 hash with the line for that filename in `SHA256SUMS` from the same release. Follow the [installation and sign-in steps](../README.md#quick-start).
 
@@ -40,7 +42,7 @@ To wait, choose **Later** or **Download only**. With **Download only**, you can 
 | --- | --- |
 | Windows | Extract the original ZIP to a writable folder. The updater waits for the old process to exit, replaces the managed files, and relaunches `pikpak-rust.exe`. The previous files remain in the update folder under `previous`. |
 | macOS | Start the installed app in a writable Applications folder. The updater mounts the DMG, verifies the app, and swaps the bundles. If the system blocks installation, use the downloaded DMG. |
-| Ubuntu 24.04 | A DEB installation asks for system authorization through polkit. A local installation made with `install.sh` updates in your user directory. |
+| Ubuntu 24.04 / 26.04 | A DEB installation asks for system authorization through polkit. A local installation made with `install.sh` updates in your user directory. |
 
 At startup, PikPak Rust checks the [release metadata](https://angusleung200.github.io/pikpak-rust/latest.json) at most once every 24 hours. Clear **Check on startup, once per day** for manual checks only. Checking alone never installs an update. These requests contain no PikPak account or file data.
 
@@ -277,6 +279,8 @@ For a local build, replace `pikpak-rust` in the Ubuntu command with `./target/re
 The app uses `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` when set to absolute paths. The user installer respects `XDG_DATA_HOME`. Treat the profile and preview cache as private when reporting bugs.
 
 ## Version notes
+
+Version 0.17.1 adds Ubuntu 26.04 support to both the AMD64 and ARM64 packages and keeps Ubuntu 24.04 support.
 
 Version 0.17.0 adds English, Traditional Chinese and Simplified Chinese to the desktop app. [Change the app language](#change-the-app-language) without restarting.
 

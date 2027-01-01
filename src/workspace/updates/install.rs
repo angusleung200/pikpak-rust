@@ -30,6 +30,7 @@ fn command(program: &Path) -> Command {
     let mut cmd = crate::platform::background_process(program);
     for name in [
         "LD_LIBRARY_PATH",
+        "PIKPAK_GST_UBUNTU26",
         "DYLD_LIBRARY_PATH",
         "GIO_MODULE_DIR",
         "GST_REGISTRY_1_0",

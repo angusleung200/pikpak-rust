@@ -15,7 +15,7 @@
 
 <p align="center">
   <strong>An unofficial PikPak desktop client</strong><br>
-  Windows · macOS · Ubuntu 24.04<br>
+  Windows · macOS · Ubuntu 24.04 / 26.04<br>
   Watch a video in the sidebar while you browse other folders. Queue cloud downloads from links or torrent files.
 </p>
 
@@ -45,7 +45,7 @@ Windows and macOS builds are experimental. The Windows executable is unsigned. T
 | --- | --- |
 | [Windows](https://angusleung200.github.io/pikpak-rust/#pkg-windows) | Extract the entire ZIP into a new folder. Keep the DLLs and the `runtime` folder beside `pikpak-rust.exe`. |
 | [macOS](https://angusleung200.github.io/pikpak-rust/#pkg-macos) | Open the DMG and drag **PikPak Rust** to **Applications**. |
-| [Ubuntu 24.04](https://angusleung200.github.io/pikpak-rust/#pkg-ubuntu) | Open the DEB in App Center and choose **Install**. You may need an internet connection for system dependencies. |
+| [Ubuntu 24.04 / 26.04](https://angusleung200.github.io/pikpak-rust/#pkg-ubuntu) | Open the DEB in App Center and choose **Install**. You may need an internet connection for system dependencies. On Ubuntu 26.04, use v0.17.1 or later. |
 
 For another version or its `SHA256SUMS` file, open [GitHub Releases](https://github.com/angusleung200/pikpak-rust/releases). The [package guide](docs/guide.md#choose-a-package) lists all six filename endings.
 

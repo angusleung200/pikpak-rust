@@ -15,7 +15,7 @@
 
 <p align="center">
   <strong>非官方 PikPak 桌面客户端</strong><br>
-  Windows · macOS · Ubuntu 24.04<br>
+  Windows · macOS · Ubuntu 24.04 / 26.04<br>
   在侧边栏播放视频时，仍可浏览其他文件夹。粘贴链接或拖入种子文件即可添加云端下载任务。
 </p>
 
@@ -45,7 +45,7 @@ Windows 和 macOS 版本仍在测试。Windows 可执行文件未经签名。Mac
 | --- | --- |
 | [Windows](https://angusleung200.github.io/pikpak-rust/zh-Hans/#pkg-windows) | 将整个 ZIP 解压缩到新文件夹。所有 DLL 和 `runtime` 文件夹应与 `pikpak-rust.exe` 放在同一目录。 |
 | [macOS](https://angusleung200.github.io/pikpak-rust/zh-Hans/#pkg-macos) | 打开 DMG，将 **PikPak Rust** 拖入「应用程序」。 |
-| [Ubuntu 24.04](https://angusleung200.github.io/pikpak-rust/zh-Hans/#pkg-ubuntu) | 在应用中心打开 DEB，然后选择「安装」。安装时可能需要联网获取系统依赖项。 |
+| [Ubuntu 24.04 / 26.04](https://angusleung200.github.io/pikpak-rust/zh-Hans/#pkg-ubuntu) | 在应用中心打开 DEB，然后选择「安装」。安装时可能需要联网获取系统依赖项。Ubuntu 26.04 请使用 v0.17.1 或更高版本。 |
 
 如需其他版本或对应的 `SHA256SUMS` 校验文件，请前往 [GitHub Releases](https://github.com/angusleung200/pikpak-rust/releases)。[安装包选择指南](docs/guide.zh-Hans.md#选择安装包)列出六款安装包的文件名后缀。
 

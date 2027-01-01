@@ -26,6 +26,9 @@ install -d "$stage/usr/bin"
 ln -s ../lib/pikpak-rust/launch.sh "$stage/usr/bin/pikpak-rust"
 args=(linux --binary "$app/pikpak-rust" --dest "$app/runtime" --depends "$stage/depends")
 if [[ -n ${PIKPAK_GST_PREFIX:-} ]]; then args+=(--sdk "$PIKPAK_GST_PREFIX"); fi
+if [[ -n ${PIKPAK_UBUNTU26_DIR:-} ]]; then
+    args+=(--ubuntu26 "$PIKPAK_UBUNTU26_DIR")
+fi
 LC_ALL=C python3 "$project_dir/packaging/bundle.py" "${args[@]}"
 python3 "$project_dir/packaging/pikpak_cli.py" linux "$architecture" "$app"
 depends=$(<"$stage/depends")

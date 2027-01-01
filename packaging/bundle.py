@@ -99,6 +99,32 @@ def linux_dependencies(files, lib):
         return deps
 
 
+def ubuntu_dependencies(noble, resolute):
+    """Each system must satisfy every dependency of its selected runtime."""
+    # Ubuntu 24.04 ships base-files 13ubuntu*, 26.04 ships 14ubuntu*.
+    # Keep this boundary in sync with launch.sh. The first alternative is
+    # already satisfied only on the release that doesn't use the library.
+    old, new = (set(clause.strip() for clause in deps.split(",")) for deps in (noble, resolute))
+    if "" in old or "" in new:
+        raise ValueError("Missing Ubuntu runtime dependencies")
+    return ", ".join([
+        *sorted(old & new),
+        *(f"base-files (>= 14) | {dep}" for dep in sorted(old - new)),
+        *(f"base-files (<< 14) | {dep}" for dep in sorted(new - old)),
+    ])
+
+
+def add_ubuntu26(root, depends, extra):
+    if (extra / "architecture").read_text().strip() != output("dpkg", "--print-architecture"):
+        raise ValueError("Ubuntu runtime architecture mismatch")
+    source = extra / "runtime"
+    if not (source / "gstreamer.manifest").is_file():
+        raise ValueError("Missing Ubuntu 26.04 playback bundle")
+    combined = ubuntu_dependencies(depends.read_text(), (extra / "depends").read_text())
+    shutil.copytree(source, root / "ubuntu-26.04")
+    depends.write_text(combined)
+
+
 def linux(args, root):
     triplet = output("dpkg-architecture", "-qDEB_HOST_MULTIARCH")
     prefixes = [Path("/usr")]
@@ -290,6 +316,10 @@ def stage(args):
         copy(HERE / name, data / "licenses" / name)
     files = [p.relative_to(root).as_posix() for p in sorted(root.rglob("*")) if p.is_file()]
     (data / "gstreamer.manifest").write_text("\n".join(files) + "\n", encoding="utf-8")
+    if args.platform == "linux" and args.ubuntu26:
+        if not args.depends:
+            raise ValueError("The Ubuntu release bundle requires --depends")
+        add_ubuntu26(root, args.depends, args.ubuntu26)
     print(f"Bundled {len(files)} runtime files for {args.platform}")
 
 
@@ -300,5 +330,6 @@ if __name__ == "__main__":
     parser.add_argument("--dest", type=Path, required=True)
     parser.add_argument("--sdk", type=Path)
     parser.add_argument("--depends", type=Path)
+    parser.add_argument("--ubuntu26", type=Path, help="Additional native Ubuntu 26.04 runtime and dependency metadata")
     parser.add_argument("--arch", choices=["x86_64", "arm64"])
     stage(parser.parse_args())

@@ -98,6 +98,20 @@ test('every translation links to all installers, checksums and alternate languag
   }
 });
 
+test('Ubuntu 26.04 is offered only with compatible DEBs and keeps both CPU links', () => {
+  const info = readRelease(release());
+  for (const lang of ['en', 'zh-Hant', 'zh-Hans']) {
+    for (const tag of ['v0.17.0', 'v0.17.1', 'v0.18.0', 'v1.0.0']) {
+      const html = render({ ...info, tag }, lang);
+      assert.equal(html.includes('Ubuntu 24.04 / 26.04'), tag !== 'v0.17.0');
+      assert.ok(html.includes('Ubuntu 24.04'));
+      for (const arch of ['x64', 'arm64']) {
+        assert.ok(html.includes(info.packages[`ubuntu-${arch}`].url));
+      }
+    }
+  }
+});
+
 test('the download instructions change only when the bundled release is published', () => {
   const releaseInfo = readRelease(release());
   for (const [lang, text] of [

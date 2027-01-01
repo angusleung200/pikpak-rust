@@ -60,6 +60,34 @@ class CliTests(unittest.TestCase):
 
 
 class BundleTests(unittest.TestCase):
+    def test_deb_keeps_the_complete_dependency_set_for_each_ubuntu_runtime(self):
+        old = "libc6 (>= 2.39), libavcodec60, libtheora0, libglib2.0-0t64 (>= 2.79.0)"
+        new = "libc6 (>= 2.39), libavcodec62, libtheoradec2, libtheoraenc2, libglib2.0-0t64 (>= 2.81.1)"
+        deps = bundle.ubuntu_dependencies(old, new).split(", ")
+        self.assertEqual(deps.count("libc6 (>= 2.39)"), 1)
+        for version, expected in [(13, old), (14, new)]:
+            active = set()
+            for dep in deps:
+                if dep.startswith("base-files (>= 14) | ") and version >= 14:
+                    continue
+                if dep.startswith("base-files (<< 14) | ") and version < 14:
+                    continue
+                active.add(dep.split(" | ")[-1])
+            self.assertEqual(active, set(expected.split(", ")))
+        with self.assertRaises(ValueError):
+            bundle.ubuntu_dependencies(old, "")
+
+    def test_cannot_package_the_wrong_architecture_or_an_incomplete_runtime(self):
+        with TemporaryDirectory() as tmp, patch.object(bundle, "output", return_value="amd64"):
+            extra = Path(tmp)
+            arch = extra / "architecture"
+            arch.write_text("arm64\n")
+            with self.assertRaisesRegex(ValueError, "architecture mismatch"):
+                bundle.add_ubuntu26(extra / "output", extra / "deps", extra)
+            arch.write_text("amd64\n")
+            with self.assertRaisesRegex(ValueError, "Missing Ubuntu"):
+                bundle.add_ubuntu26(extra / "output", extra / "deps", extra)
+
     def test_framework_resources_are_separate_from_code(self):
         with TemporaryDirectory() as temp, patch.object(bundle, "desktop"):
             for platform in ("macos", "windows"):

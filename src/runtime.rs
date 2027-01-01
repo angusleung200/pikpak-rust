@@ -8,6 +8,7 @@ pub struct Bundle {
     cli: PathBuf,
     plugins: PathBuf,
     scanner: PathBuf,
+    registry_suffix: &'static str,
     #[cfg(not(target_os = "linux"))]
     gio_modules: PathBuf,
 }
@@ -20,15 +21,26 @@ impl Bundle {
             .join("Frameworks/GStreamer.framework/Versions/1.0");
         #[cfg(not(target_os = "macos"))]
         let root = directory.join("runtime");
+        // launch.sh selects the libraries before the loader starts. Match their
+        // scanner and plug-ins, while keeping the single shared CLI in runtime/bin.
+        let ubuntu26 = cfg!(target_os = "linux")
+            && std::env::var_os("PIKPAK_GST_UBUNTU26").as_deref()
+                == Some(std::ffi::OsStr::new("1"));
+        let media = if ubuntu26 {
+            root.join("ubuntu-26.04")
+        } else {
+            root.clone()
+        };
         let manifest = if cfg!(target_os = "macos") {
             "Resources/gstreamer.manifest"
         } else {
             "gstreamer.manifest"
         };
-        if !root.join(manifest).is_file() {
+        if !media.join(manifest).is_file() {
             return None;
         }
         Some(Self {
+            registry_suffix: if ubuntu26 { "-ubuntu26" } else { "" },
             #[cfg(target_os = "macos")]
             cli: directory.parent()?.join("Helpers/pikpak"),
             #[cfg(not(target_os = "macos"))]
@@ -37,8 +49,8 @@ impl Bundle {
             } else {
                 "pikpak"
             }),
-            plugins: root.join("lib/gstreamer-1.0"),
-            scanner: root.join("libexec/gstreamer-1.0").join(if cfg!(windows) {
+            plugins: media.join("lib/gstreamer-1.0"),
+            scanner: media.join("libexec/gstreamer-1.0").join(if cfg!(windows) {
                 "gst-plugin-scanner.exe"
             } else {
                 "gst-plugin-scanner"
@@ -85,10 +97,11 @@ impl Bundle {
                 std::env::set_var(
                     "GST_REGISTRY_1_0",
                     path.join("pikpak-media-rust").join(format!(
-                        "gst-{}-{}-{}.bin",
+                        "gst-{}-{}-{}{}.bin",
                         std::env::consts::OS,
                         std::env::consts::ARCH,
-                        env!("CARGO_PKG_VERSION")
+                        env!("CARGO_PKG_VERSION"),
+                        bundle.registry_suffix,
                     )),
                 );
             }
